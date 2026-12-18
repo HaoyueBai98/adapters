@@ -79,8 +79,8 @@ def document(mode):
         act("FILL", selector=".editor-content", text="Initial")
         dom = observed()["dom"]
         if not any(f"<{tag}>Initial</{tag}>" in dom for tag in ("b", "strong")):
-            act("HOTKEY", keys="Control+a")
-            act("HOTKEY", keys="Control+b")
+            act("HOTKEY", keys="ControlOrMeta+a")
+            act("HOTKEY", keys="ControlOrMeta+b")
             dom = observed()["dom"]
         if not any(f"<{tag}>Initial</{tag}>" in dom for tag in ("b", "strong")):
             continue
