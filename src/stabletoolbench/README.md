@@ -76,16 +76,62 @@ Formal parity is pending team confirmation. The proposed comparison uses SoPR al
 |---|---|---|---:|---|---|---|
 | Pending team confirmation | Pending | SoPR | 0 | 5 proposed | — | — |
 
-The original side uses the upstream `qa_pipeline_multithread.py` with `--backbone_model chatgpt_function --method CoT@1`, the approved agent model and base URL, the selected queries and test tool root. Its `SERVICE_URL` must point to the same MirrorAPI service as the Harbor broker. Both sides need the same Judge model, three SoPR evaluations, and the same tool-use and decoding budgets. On both sides, CoT@1 uses a chain-depth limit of 50 and keeps the first 1,024 characters of each tool response. The proposed paired check covers all five queries, followed by three full runs per side and a separate Codex CLI check. The models, protocol and paired runner are pending confirmation before formal parity. After team confirmation, run the native side from the upstream checkout with the same frozen query list used for Harbor.
+The proposed evaluated model is **DeepSeek V4.1 Flash**, with **`gpt-4.1-2025-04-14`** as the Judge. Freeze the exact model ID available through the team's provider before running. The proposal still covers the same five tasks: one sanity run per side, then three full runs per side, plus a separate Codex CLI check. The estimated budget is **$10**, using the existing MirrorAPI service. Codex's exact version/model remains to be confirmed.
+
+Both entry points now execute the unchanged `single_chain`, tree and prompt definitions read from upstream commit `aa4ed9f`. The original entry point calls its native `rapidapi_wrapper`; the Harbor custom agent sends each complete assistant turn through `stb-tool turn`. The trusted broker executes and records the calls and observations. The same small OpenAI-compatible client is used on both sides because upstream `ChatGPTFunction` rejects model names not starting with `gpt`. Its explicit proposed settings are temperature 0, 1,024 output tokens, zero frequency/presence penalties, thinking disabled and no automatic retries. Verify provider support for these settings before the paid sanity check. The prompts, function schemas and 1,024-character observation truncation are unchanged.
+
+**The depth limit counts upstream chain nodes.** The root has depth 0; non-null assistant content (including an empty string) adds one Thought node; each tool call adds Action and Action Input nodes. All calls in a returned batch execute before the depth check. A nonterminal node at depth >=50 is pruned; a terminal node can finish beyond that threshold. The driver delegates those decisions to pinned upstream code. Ordinary CLI calls still close immediately after `Finish`; a paired-driver turn completes its current batch first. Its collected transcript also matches upstream's last training prefix, including its omission of final-batch tool replies.
+
+Each trial writes `run.json` with the algorithm revision/hash, effective model/settings, final depth, stop reason, model requests and tool-call counts; `*_CoT@1.json` preserves the native trajectory. `answer.json` wraps that same raw trajectory for the unchanged generated grader. On a failed/interrupted batch, actual completed tool calls may be unknown: `tool_calls` is null and `counts_complete` is false, while requested calls and processed chain nodes remain available. Exclude these incomplete runs from parity scores.
+
+### Offline checks
+
+These checks use scripted model messages and in-process fake tools, the actual pinned algorithm, and the actual upstream answer converter. They make no inference calls and do not start containers. Keep a local upstream Git checkout containing the pinned commit.
 
 ```sh
-PYTHONPATH=. python toolbench/inference/qa_pipeline_multithread.py \
-  --backbone_model chatgpt_function --method CoT@1 \
-  --chatgpt_model "$STB_AGENT_MODEL" --base_url "$STB_AGENT_BASE_URL" --openai_key "$STB_AGENT_KEY" \
-  --tool_root_dir "$STB_TOOLENV_DIR" --input_query_file "$STB_PARITY_QUERIES" \
-  --output_answer_file "$STB_NATIVE_ANSWERS" --toolbench_key "" \
-  --max_observation_length 1024 --num_thread 1
+uv sync --python 3.11 --extra parity --group test
+STB_UPSTREAM_DIR=/path/to/StableToolBench \
+  uv run --locked --extra parity --group test python -m unittest discover -s tests -v
 ```
+
+The boundary checks include exact depth 50, Thought/tool depth 51, batches crossing the limit, `Finish` at/beyond the limit and before another tool, give-up ordering, invalid batches, and transport failure. They compare converted broker and direct-upstream answers. The optional Harbor seam test is skipped unless Harbor is installed. Model parity and new oracle runs remain pending.
+
+### Execution entry points (after protocol confirmation)
+
+Use one Python environment containing both Harbor and this adapter for the custom agent. Harbor 0.26.0 requires Python 3.12; task generation and the standalone offline checks still support Python 3.11. For example, from this adapter directory:
+
+```sh
+uv venv --python 3.12 .parity-venv
+uv pip install --python .parity-venv/bin/python \
+  'harbor==0.26.0' 'supabase>=2,<3' -e '.[parity]'
+STB_UPSTREAM_DIR=/path/to/StableToolBench \
+  .parity-venv/bin/python -m unittest discover -s tests -p test_parity_agent.py -v
+```
+
+The Supabase bound avoids an incompatible 3.0 prerelease in the Harbor CLI dependency chain. Record the resolved environment before formal runs. Set `STB_UPSTREAM_DIR`, `STB_AGENT_MODEL`, `STB_AGENT_BASE_URL`, `STB_AGENT_KEY`, `STB_MIRROR_URL` and the three Judge variables described above. The model key stays on the controller. Both sides must reach the same fixed simulator/weights/tool definitions. Regenerate task directories to include the new broker turn endpoint before using this driver.
+
+One original-side trial and one Harbor-side trial can then be launched as follows (these commands **call the configured models**):
+
+```sh
+.parity-venv/bin/stabletoolbench-parity \
+  --upstream-dir "$STB_UPSTREAM_DIR" \
+  --task-dir datasets/stabletoolbench/g1-instruction-608 \
+  --output-dir runs/sanity/original/608
+.parity-venv/bin/harbor run -e docker \
+  -p datasets/stabletoolbench/g1-instruction-608 \
+  -a stabletoolbench.parity_agent:StableToolBenchParityAgent \
+  -m "$STB_AGENT_MODEL" -k 1 -n 1
+```
+
+Harbor runs its existing separate verifier automatically. For original-side grading, use a verifier environment with the dependencies pinned in `task-template/tests/Dockerfile`, and run the **same generated `grade.py`**:
+
+```sh
+"$STB_EVAL_PYTHON" datasets/stabletoolbench/g1-instruction-608/tests/grade.py \
+  --trace runs/sanity/original/608/answer.json \
+  --results runs/sanity/original/608/judge
+```
+
+That grader invokes the pinned converter and `eval_pass_rate.py` with three votes and the same Judge variables/SoPR mapping. Its internal output label `harbor` is shared on both sides; the parent run directory and `run.json.side` identify the environment. Repeat each phase over IDs `608 1073 23982 66018 79620`, finishing both sides of sanity, then both sides of full run 1, then runs 2 and 3. The runner creates a fresh output directory and refuses reuse. **Run aggregation, actual provider compatibility, real simulator/container execution and paid parity remain pending.** Investigate timeouts and incomplete tool batches before comparing scores.
 
 ## Notes & Caveats
 
