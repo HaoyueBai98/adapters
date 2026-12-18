@@ -82,7 +82,9 @@ Both entry points now execute the unchanged `single_chain`, tree and prompt defi
 
 **The depth limit counts upstream chain nodes.** The root has depth 0; non-null assistant content (including an empty string) adds one Thought node; each tool call adds Action and Action Input nodes. All calls in a returned batch execute before the depth check. A nonterminal node at depth >=50 is pruned; a terminal node can finish beyond that threshold. The driver delegates those decisions to pinned upstream code. Ordinary CLI calls still close immediately after `Finish`; a paired-driver turn completes its current batch first. Its collected transcript also matches upstream's last training prefix, including its omission of final-batch tool replies.
 
-Each trial writes `run.json` with the algorithm revision/hash, effective model/settings, final depth, stop reason, model requests and tool-call counts; `*_CoT@1.json` preserves the native trajectory. `answer.json` wraps that same raw trajectory for the unchanged generated grader. On a failed/interrupted batch, actual completed tool calls may be unknown: `tool_calls` is null and `counts_complete` is false, while requested calls and processed chain nodes remain available. Exclude these incomplete runs from parity scores.
+Each trial writes `run.json` with the algorithm revision and hash, effective settings, final depth, stop reason, model requests and tool-call counts. `*_CoT@1.json` preserves the native trajectory, and `answer.json` wraps it for the generated grader. Both sides use an 870-second controller deadline, 60-second model request timeout and 110-second simulator I/O timeout. Harbor's 900-second agent watchdog allows time for controller cleanup. The broker snapshot has a five-second collection timeout.
+
+Invalid tool inputs receive an error observation and remain part of the scored attempt. The controller records provider failures, confirmed simulator transport failures and incomplete batches as infrastructure failures on both sides. The Harbor verifier gets this status from the trusted broker service. When a batch is interrupted, `tool_calls` is null and `counts_complete` is false. The requested call count remains available.
 
 ### Offline checks
 
@@ -131,7 +133,16 @@ Harbor runs its existing separate verifier automatically. For original-side grad
   --results runs/sanity/original/608/judge
 ```
 
-That grader invokes the pinned converter and `eval_pass_rate.py` with three votes and the same Judge variables/SoPR mapping. Its internal output label `harbor` is shared on both sides; the parent run directory and `run.json.side` identify the environment. Repeat each phase over IDs `608 1073 23982 66018 79620`, finishing both sides of sanity, then both sides of full run 1, then runs 2 and 3. The runner creates a fresh output directory and refuses reuse. **Run aggregation, actual provider compatibility, real simulator/container execution and paid parity remain pending.** Investigate timeouts and incomplete tool batches before comparing scores.
+That grader invokes the pinned converter and `eval_pass_rate.py` with three votes and the same Judge settings and SoPR mapping. The parent run directory and `run.json.side` identify the environment. Repeat each phase over IDs `608 1073 23982 66018 79620`, finishing both sides of sanity, then both sides of full run 1, then runs 2 and 3.
+
+Keep a controller-owned JSON attempt plan with one entry for each planned run, side and query. Each entry has `run`, `side` (`original` or `harbor`), `query_id`, `record` (host `run.json`), and `reward` (verifier `reward.txt`). Enter record and reward paths relative to that plan. Keep the full list of planned attempts, including attempts with missing output files.
+
+```sh
+.parity-venv/bin/python -m stabletoolbench.accounting \
+  --plan runs/attempts.json --output runs/accounting.json
+```
+
+The accounting report lists planned, attempted and scored counts for each side and run. It publishes a mean after all five attempts for that side and run have matching controller settings and valid scores. Resolve incomplete attempts before reporting parity. Live provider compatibility, container verification and formal parity remain pending.
 
 ## Notes & Caveats
 

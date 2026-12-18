@@ -46,6 +46,9 @@ class Handler(BaseHTTPRequestHandler):
                     self.send_response(packet["status"])
                     self.send_header("Content-Type", "application/json")
                     self.send_header("Content-Length", str(len(data)))
+                    failure = packet.get("simulator_failure")
+                    if failure in ("simulator_timeout", "simulator_transport"):
+                        self.send_header("X-STB-Simulator-Failure", failure)
                     self.end_headers()
                     self.wfile.write(data)
                     return

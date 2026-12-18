@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 import re
 import shlex
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, build_opener, ProxyHandler, HTTPRedirectHandler
 import uuid
 
@@ -52,6 +53,7 @@ def simulate(body, allowlist):
         return {"status": 413, "data": {"error": "Oversized tool request", "response": ""}}
     client = build_opener(ProxyHandler({}), NoRedirect())
     request = Request(ENDPOINT, data=payload, headers={"Content-Type": "application/json"})
+    unavailable = {"status": 502, "data": {"error": "MirrorAPI transport failure", "response": ""}}
     try:
         with client.open(request, timeout=110) as response:
             data = response.read(65537)
@@ -61,8 +63,18 @@ def simulate(body, allowlist):
             if not isinstance(result, dict) or not {"error","response"}.issubset(result):
                 raise ValueError("Unexpected simulator response")
             return {"status": response.status, "data": result}
-    except (OSError, ValueError, HTTPException):
-        return {"status": 502, "data": {"error": "MirrorAPI infrastructure error", "response": ""}}
+    except HTTPError as error:
+        error.close()
+        return {"status": error.code, "data": {"error": "Simulator HTTP error", "response": ""}}
+    except URLError as error:
+        kind = "simulator_timeout" if isinstance(error.reason, TimeoutError) else "simulator_transport"
+        return {**unavailable, "simulator_failure": kind}
+    except TimeoutError:
+        return {**unavailable, "simulator_failure": "simulator_timeout"}
+    except (OSError, HTTPException):
+        return {**unavailable, "simulator_failure": "simulator_transport"}
+    except ValueError:
+        return {"status": 502, "data": {"error": "Invalid simulator response", "response": ""}}
 
 
 class Bridge:
