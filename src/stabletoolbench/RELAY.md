@@ -67,9 +67,8 @@ From the adapter directory, use a Harbor Python environment with this adapter im
 
 ```sh
 export PYTHONPATH="$PWD/src${PYTHONPATH:+:$PYTHONPATH}"
-export STB_MIRROR_URL=http://127.0.0.1:18180/virtual
 harbor run -e stabletoolbench.mirror_relay.environment:MirrorDaytonaEnvironment \
   -p ./datasets/stabletoolbench -a oracle -n 1
 ```
 
-If the broker can reach the simulator directly, use the ordinary Harbor backend and set `STB_MIRROR_URL` to its broker-reachable address.
+The private relay uses the broker's loopback endpoint. To run under local Docker with a directly reachable simulator, export `STB_MIRROR_URL` in the Harbor launcher's shell so Compose can configure the broker.

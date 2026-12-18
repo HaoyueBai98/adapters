@@ -34,20 +34,20 @@ g1-instruction-1073/
   tests/{Dockerfile,test.sh,grade.py,query.json,tooleval/}
 ```
 
-The agent container contains the CLI. Task labels, archived tool responses, reference solutions and Judge credentials are absent from that image. After the agent stops, Harbor runs a collection command in the broker that exports its final in-memory trajectory. A simulator transport exception marks the trial unscoreable. An agent-visible tool error follows its upstream code. The Judge key is supplied to the separate verifier.
+The agent container contains the CLI and joins an internal, isolated Compose network with the broker. The broker has a separate simulator network and receives the simulator address in its own environment. Task labels, archived tool responses, reference solutions and Judge credentials are absent from the agent image. After the agent stops, Harbor runs a collection command in the broker to export its trajectory. The Judge key goes to the separate verifier. [Docker isolated bridge mode](https://docs.docker.com/engine/network/port-publishing/#gateway-modes)
 
 ## Run Evaluation / Harness
 
-Set `STB_MIRROR_URL` to the full private `/virtual` URL reachable from the **broker container**. The simulator must load the tool definitions used to generate the tasks. Set `STABLETOOLBENCH_JUDGE_MODEL`, `STABLETOOLBENCH_JUDGE_BASE_URL` and `STABLETOOLBENCH_JUDGE_API_KEY` in the runner environment. Use the approved exact Judge model ID. It must accept the original function-calling request. The verifier creates a temporary key pool for the upstream client.
+For local Docker, use Engine 28 or later and export `STB_MIRROR_URL` in the Harbor launcher's shell. Use the full private `/virtual` URL reachable from the broker container. Compose passes that address to the broker. The simulator must load the tool definitions used to generate the tasks. Set `STABLETOOLBENCH_JUDGE_MODEL`, `STABLETOOLBENCH_JUDGE_BASE_URL` and `STABLETOOLBENCH_JUDGE_API_KEY` in the runner environment. Use the approved exact Judge model ID. It must accept the original function-calling request. The verifier creates a temporary key pool for the upstream client.
 
 ```sh
 harbor run -e docker -p datasets/stabletoolbench -a nop -n 1
 harbor run -e docker -p datasets/stabletoolbench -a oracle -n 1
 ```
 
-A Compose-capable Daytona runner can also execute the generated tasks when its broker has an authorized route to the same simulator. `127.0.0.1` within that container refers to its own network namespace. For a private simulator running on the controller, the optional adapter backend relays only this task’s permitted simulator calls. It requires Harbor’s Daytona SDK dependency. [Private Daytona relay](RELAY.md)
+On Daytona, use the adapter's private relay to connect each broker to the simulator on the controller. The host-side paired driver reaches the model from the controller. A standard in-container CLI will need a scoped inference route and its dependencies staged before the planned live run. Verify private broker connectivity and agent network isolation on the selected backend before collecting live results. [Private Daytona relay](RELAY.md)
 
-**All five oracle tasks scored 1.0 on Daytona.** The Judge (`gpt-4.1-2025-04-14`) gave three Solved votes on each task. All five no-action controls scored 0.0. For queries 608 and 1073, we verified that the generated files, executable permissions and both Harbor task hashes matched the previously graded tasks, then reused those results. Queries 23982, 66018 and 79620 ran with the same simulator and Judge settings. [Terminal screenshot](evidence/oracle.png) · [Per-query results and checksums](evidence/oracle.json)
+**At revision `b9f7bf3`, all five oracle tasks scored 1.0 on Daytona.** The Judge (`gpt-4.1-2025-04-14`) gave three Solved votes on each task. All five no-action controls scored 0.0. For queries 608 and 1073, we verified that the generated files, executable permissions and both Harbor task hashes matched the previously graded tasks, then reused those results. Queries 23982, 66018 and 79620 ran with the same simulator and Judge settings. The current revision awaits a fresh oracle and no-action run and a standard CLI trajectory. [Terminal screenshot](evidence/oracle.png) · [Per-query results and checksums](evidence/oracle.json)
 
 ## Usage: Create Task Directories
 
@@ -135,7 +135,9 @@ That grader invokes the pinned converter and `eval_pass_rate.py` with three vote
 
 ## Notes & Caveats
 
-This subset retains two previously validated queries (608 and 1073). The three additional IDs were fixed before their Harbor oracle runs. Each has an archived CoT@1 tool-call sequence ending in `Finish` and tool definitions that match the split. The actions for 608 and 1073 come from the repository's `data_example/answer/virtual_chatgpt_cot` sample. Those for 23982, 66018 and 79620 come from `data_baselines/chatgpt_cot/G1_instruction` in the official baseline archive. The source manifest records the exact paths and SHA-256 digests. [Five-task source manifest](src/stabletoolbench/sources.json)
+The initial registry proposal covers these five fixed `G1_instruction` queries. We retained two queries evaluated during development (608 and 1073) and fixed three additional IDs before their Harbor oracle runs. Each has a published CoT@1 tool-call sequence ending in `Finish` and matching tool definitions, which provide a reproducible starting point for a live oracle. The actions for 608 and 1073 come from the repository's `data_example/answer/virtual_chatgpt_cot` sample. Those for 23982, 66018 and 79620 come from `data_baselines/chatgpt_cot/G1_instruction` in the official baseline archive. The source manifest records the exact paths and SHA-256 digests. [Five-task source manifest](src/stabletoolbench/sources.json)
+
+This purposive sample covers five of the 163 queries in the split. Moving one query's SoPR from 0 to 1 moves the five-query mean by 20 percentage points, so report per-query results alongside the run means. The upstream guide uses `gpt-4-turbo-preview` for standard judging and lists `gpt-4o` in its MirrorAPI-Cache results. Our proposed `gpt-4.1-2025-04-14` Judge supports a paired comparison within this five-query scope. [Upstream evaluation guide and results](https://github.com/THUNLP-MT/StableToolBench/blob/aa4ed9f4737ad98bd706663f01d63623c3427812/README.md)
 
 | Input | Fixed public revision |
 |---|---|
@@ -143,6 +145,8 @@ This subset retains two previously validated queries (608 and 1073). The three a
 | StableToolBench baseline archive | [`ea70398f955e7b58f8807187936818e794ce5140`](https://huggingface.co/datasets/stabletoolbench/baselines/tree/ea70398f955e7b58f8807187936818e794ce5140) |
 | ToolBench test tool definitions | [`0c25df5e6937aae854c2cc1bb203297600afce8b`](https://huggingface.co/datasets/Adorg/ToolBench/tree/0c25df5e6937aae854c2cc1bb203297600afce8b/toolenv/tools) |
 | MirrorAPI-Cache weights | [`df8f586d0f8d17bcbbaee11f1e8f9dd178a28c68`](https://huggingface.co/stabletoolbench/MirrorAPI-Cache/tree/df8f586d0f8d17bcbbaee11f1e8f9dd178a28c68) |
+
+StableToolBench source and the published baseline archive use Apache-2.0. The pinned MirrorAPI-Cache model card declares MIT. [Source license](https://github.com/THUNLP-MT/StableToolBench/blob/aa4ed9f4737ad98bd706663f01d63623c3427812/LICENSE) · [Baseline license](https://huggingface.co/datasets/stabletoolbench/baselines/blob/ea70398f955e7b58f8807187936818e794ce5140/README.md) · [Model card](https://huggingface.co/stabletoolbench/MirrorAPI-Cache/blob/df8f586d0f8d17bcbbaee11f1e8f9dd178a28c68/README.md)
 
 The WIP reports SoPR for these five queries. A no-action control receives zero under the upstream missing-`Finish` rule and requires no model call. A missing trusted trace is an infrastructure error.
 

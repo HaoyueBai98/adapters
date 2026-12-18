@@ -17,9 +17,6 @@ cpus = 1
 memory_mb = 2048
 storage_mb = 4096
 
-[environment.env]
-STB_MIRROR_URL = "${STB_MIRROR_URL:-http://127.0.0.1:18180/virtual}"
-
 [verifier]
 environment_mode = "separate"
 timeout_sec = 600

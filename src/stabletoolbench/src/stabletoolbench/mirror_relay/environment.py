@@ -12,7 +12,9 @@ class MirrorDaytonaEnvironment(DaytonaEnvironment):
         self._mirror_task = None
         allowed = self.environment_dir / "broker/allowed-tools.json"
         if allowed.is_file():
-            self._persistent_env["STB_MIRROR_URL"] = "http://127.0.0.1:18180/virtual"
+            # Compose defaults the broker to its own loopback for the relay.
+            # Harbor injects persistent environment variables into main.
+            self._persistent_env.pop("STB_MIRROR_URL", None)
         await super().start(force_build)
         if not allowed.is_file():
             return  # Separate verifier environment has no tool broker.
