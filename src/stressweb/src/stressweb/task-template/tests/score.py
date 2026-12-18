@@ -83,6 +83,7 @@ def main():
     (output / "checkpoints.json").write_text(json.dumps(measured, indent=2) + "\n")
     rewards = {"reward": int(measured["overall_success"]),
                "checkpoint_pass_rate": measured["success_rate"]}
+    (output / "reward.txt").write_text(f"{rewards['reward']}\n")
     (output / "reward.json").write_text(json.dumps(rewards) + "\n")
 
 

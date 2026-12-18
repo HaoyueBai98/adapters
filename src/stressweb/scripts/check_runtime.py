@@ -156,6 +156,7 @@ async def check_failed_steps(task, Session, verified_capture, obs):
         assert measured == expected
         assert rewards == {"reward":int(expected["overall_success"]),
                            "checkpoint_pass_rate":expected["success_rate"]}
+        assert (output/"reward.txt").read_text() == f"{rewards['reward']}\n"
 
     # Exercise the real Harbor agent loop without a Harbor install or model API.
     base = ModuleType("harbor.agents.base")
