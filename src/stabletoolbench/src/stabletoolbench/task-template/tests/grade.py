@@ -1,5 +1,6 @@
 """Convert the broker's trace and run the pinned upstream SoPR evaluator."""
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -76,7 +77,9 @@ def grade(trace_path, results):
         reward = sum(values[v] for v in labels.values())/len(labels)
         (results/"converted.json").write_text(json.dumps(data, ensure_ascii=False))
         (results/"details.json").write_text(json.dumps({"query_id":qid,"metric":"SoPR","judge_model":model,
-            "judge_called":requires_judge,"upstream_labels":labels,"reward":reward},indent=2)+"\n")
+            "judge_called":requires_judge,"upstream_labels":labels,"reward":reward,
+            "attempt_id":package.get("attempt_id"),
+            "trace_sha256":hashlib.sha256(trace_path.read_bytes()).hexdigest()},indent=2)+"\n")
         (results/"reward.txt").write_text(str(reward)+"\n")
 
 

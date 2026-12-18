@@ -10,10 +10,13 @@ import json
 import os
 from pathlib import Path
 import threading
+from uuid import uuid4
 from types import SimpleNamespace
 from urllib.request import Request, urlopen
 
 from .adapter import REVISION, TASKS, definitions, native_wrapper, save_json, upstream_text
+from .runtime import (Budget, InfrastructureFailure, MODEL_TIMEOUT_SEC, TOOL_TIMEOUT_SEC,
+                      TRIAL_TIMEOUT_SEC, bind_requests, cli_deadline, failure_kind, guarded_step)
 
 
 def load_chain(repo):
@@ -53,13 +56,14 @@ def validate_message(message):
 
 class ToolIO:
     """A copyable native search state over a shared, irreversible tool session."""
-    def __init__(self, metadata, turn):
+    def __init__(self, metadata, turn, budget=None):
         self.task_description = metadata["task_description"]
         self.input_description = metadata["query"]
         self.functions = metadata["tools"]
         self.success = 0
+        self.budget = budget or Budget()
         self.session = SimpleNamespace(turn=turn, replies=[], position=0, tool_calls=0,
-                                       requested_tool_calls=0)
+                                       requested_tool_calls=0, observation_codes={})
 
     def __deepcopy__(self, memo):
         copy = object.__new__(type(self))
@@ -67,9 +71,11 @@ class ToolIO:
         return copy
 
     def prepare(self, message):
+        self.budget.remaining()
         calls = validate_message(message)
         self.session.requested_tool_calls += len(calls)
         self.session.replies = self.session.turn(deepcopy(message))
+        self.budget.remaining()
         self.session.position = 0
         if len(self.session.replies) != len(calls):
             raise ValueError("Tool transport returned an incomplete turn")
@@ -79,8 +85,7 @@ class ToolIO:
         self.session.position += 1
         self.session.tool_calls += 1
         code = reply["code"]
-        if code in (5, 12):
-            raise RuntimeError("MirrorAPI transport failure")
+        self.session.observation_codes[str(code)] = self.session.observation_codes.get(str(code), 0) + 1
         if code == 3:
             self.success = 1
         return reply["observation"], code
@@ -104,6 +109,7 @@ class ChatCompletions:
             raise ValueError("Set STB_AGENT_MODEL, STB_AGENT_BASE_URL and STB_AGENT_KEY")
         self.model, self.base_url, self.api_key = model, base_url.rstrip("/"), api_key
         self.cancel = cancel or threading.Event()
+        self.budget = Budget()
         self.calls = 0
         self.usage = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
         self.settings = {"temperature": 0, "max_tokens": 1024,
@@ -125,15 +131,25 @@ class ChatCompletions:
                               "Authorization": "Bearer " + self.api_key})
         self.calls += 1
         try:
-            with urlopen(request, timeout=60) as response:
+            with urlopen(request, timeout=self.budget.cap(MODEL_TIMEOUT_SEC)) as response:
                 data = json.load(response)
+            self.budget.remaining()
+        except InfrastructureFailure:
+            raise
         except Exception as exc:
             # Do not persist provider responses, endpoints or credentials on failure.
-            raise RuntimeError("Agent request failed: " + type(exc).__name__) from None
-        message = data["choices"][0]["message"]
-        validate_message(message)
+            raise InfrastructureFailure("provider_request") from None
+        try:
+            message = data["choices"][0]["message"]
+        except (KeyError, IndexError, TypeError):
+            raise InfrastructureFailure("provider_protocol") from None
         for key in self.usage:
             self.usage[key] += data.get("usage", {}).get(key, 0)
+        try:
+            validate_message(message)
+        except ValueError:
+            # A malformed model action ends this attempt as a scored model error.
+            return {"role": "assistant", "content": "Invalid tool-call format"}, -1, 0
         return message, 0, data.get("usage", {}).get("total_tokens", 0)
 
 
@@ -145,7 +161,9 @@ class TurnModel:
         self.model.change_messages(messages)
 
     def parse(self, **kwargs):
+        self.io.budget.remaining()
         message, code, tokens = self.model.parse(**kwargs)
+        self.io.budget.remaining()
         self.io.prepare(message)
         return message, code, tokens
 
@@ -154,12 +172,17 @@ def run_trial(repo, model, io, output, side, query_id):
     output = Path(output)
     output.mkdir(parents=True, exist_ok=False)
     chain_class, digest = load_chain(repo)
+    model.budget = io.budget
     chain = chain_class(TurnModel(model, io), io, process_id=1)
-    record = {"side": side, "query_id": query_id, "upstream_revision": REVISION,
+    record = {"side": side, "query_id": query_id, "attempt_id": str(uuid4()), "upstream_revision": REVISION,
               "algorithm_sha256": digest, "method": "CoT@1", "chain_depth_limit": 50,
               "model": model.model, "decoding": model.settings,
-              "observation_limit_chars": 1024, "stop_reason": "running"}
-    save_json(output / "run.json", record)
+              "observation_limit_chars": 1024, "stop_reason": "running",
+              "execution_status": "running", "failure_kind": None,
+              "budgets_sec": {"trial": TRIAL_TIMEOUT_SEC, "model": MODEL_TIMEOUT_SEC,
+                              "simulator": TOOL_TIMEOUT_SEC}}
+    save_json(output / "run.tmp.json", record)
+    (output / "run.tmp.json").replace(output / "run.json")
     try:
         chain.start(single_chain_max_step=50, pass_at=1, answer=1)
         node = chain.terminal_node[-1]
@@ -167,15 +190,19 @@ def run_trial(repo, model, io, output, side, query_id):
             "finish_give_up" if node.observation_code == 4 else
             "terminal" if node.is_terminal else
             "max_depth" if node.get_depth() >= 50 else "model_error")
+        record["execution_status"] = "completed"
         raw = chain.to_json(answer=True, process=True)
         raw["answer_generation"]["query"] = io.input_description
         # Same native converter input filename convention as qa_pipeline.
         save_json(output / f"{query_id}_CoT@1.json", raw)
         save_json(output / "answer.json", {"query_id": query_id, "raw": raw,
-                                           "infrastructure_failure": None})
+                                           "infrastructure_failure": None, "attempt_id": record["attempt_id"]})
     except BaseException as exc:
         cancelled = isinstance(exc, InterruptedError) or getattr(model, "cancel", threading.Event()).is_set()
         record["stop_reason"] = "cancelled" if cancelled else "execution_error"
+        record["execution_status"] = "infrastructure_failure"
+        record["failure_kind"] = (getattr(model, "failure_kind_override", None)
+                                  or ("controller_cancelled" if cancelled else failure_kind(exc)))
         record["error_type"] = type(exc).__name__
         raise
     finally:
@@ -189,8 +216,10 @@ def run_trial(repo, model, io, output, side, query_id):
                       tool_calls=io.session.tool_calls if complete else None,
                       completed_tool_nodes=io.session.tool_calls,
                       requested_tool_calls=io.session.requested_tool_calls,
-                      counts_complete=complete, usage=model.usage)
-        save_json(output / "run.json", record)
+                      counts_complete=complete, usage=model.usage,
+                      observation_codes=io.session.observation_codes)
+        save_json(output / "run.tmp.json", record)
+        (output / "run.tmp.json").replace(output / "run.json")
     return record
 
 
@@ -214,20 +243,20 @@ def native_io(repo, task_dir):
     env = ns["rapidapi_wrapper"](query, [[x["standard_tool_name"], x["description"]]
                                        for x in selected], None, args, process_id=1)
     env.service_url = url
+    budget = Budget()
+    bind_requests(env, budget)
 
     def turn(message):
         replies = []
         for call in validate_message(message):
             fn = call["function"]
-            observation, code = env.step(action_name=fn["name"], action_input=fn["arguments"])
-            if code in (5, 12):
-                raise RuntimeError("MirrorAPI transport failure")
+            observation, code = guarded_step(env, fn["name"], fn["arguments"], budget)
             replies.append({"observation": observation, "code": code})
         return replies
 
     metadata = {"query": query["query"], "task_description": env.task_description,
                 "tools": env.functions}
-    return ToolIO(metadata, turn), query["query_id"]
+    return ToolIO(metadata, turn, budget), query["query_id"]
 
 
 def main():
@@ -239,7 +268,8 @@ def main():
     model = ChatCompletions(os.getenv("STB_AGENT_MODEL"), os.getenv("STB_AGENT_BASE_URL"),
                             os.getenv("STB_AGENT_KEY"))
     io, query_id = native_io(args.upstream_dir, args.task_dir)
-    run_trial(args.upstream_dir, model, io, args.output_dir, "original", query_id)
+    with cli_deadline(io.budget):
+        run_trial(args.upstream_dir, model, io, args.output_dir, "original", query_id)
 
 
 if __name__ == "__main__":

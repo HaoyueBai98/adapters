@@ -135,7 +135,7 @@ Harbor runs its existing separate verifier automatically. For original-side grad
 
 That grader invokes the pinned converter and `eval_pass_rate.py` with three votes and the same Judge settings and SoPR mapping. The parent run directory and `run.json.side` identify the environment. Repeat each phase over IDs `608 1073 23982 66018 79620`, finishing both sides of sanity, then both sides of full run 1, then runs 2 and 3.
 
-Keep a controller-owned JSON attempt plan with one entry for each planned run, side and query. Each entry has `run`, `side` (`original` or `harbor`), `query_id`, `record` (host `run.json`), and `reward` (verifier `reward.txt`). Enter record and reward paths relative to that plan. Keep the full list of planned attempts, including attempts with missing output files.
+Keep a controller-owned JSON attempt plan with one entry for each planned run, side and query. Each entry has `run`, `side` (`original` or `harbor`), `query_id`, `record` (host `run.json`), and `details` (verifier `details.json`). Enter the file paths relative to that plan. Keep the full list of planned attempts, including attempts with missing output files. The report matches each verifier score to its controller attempt ID.
 
 ```sh
 .parity-venv/bin/python -m stabletoolbench.accounting \

@@ -24,7 +24,9 @@ def main():
     else:
         body = json.dumps({"name": args.name, "arguments": args.arguments}).encode()
         req = Request(address + "/call", data=body, headers={"Content-Type":"application/json"})
-    with urlopen(req, timeout=300) as response:
+    # Per-request simulator and trial deadlines are enforced inside the broker;
+    # allow the complete turn plus a small transport margin to return its trace.
+    with urlopen(req, timeout=875) as response:
         print(json.dumps(json.load(response), ensure_ascii=False))
 
 

@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import patch
 
 from stabletoolbench.adapter import TEMPLATE, definitions
-from test_parity import FakeNative, ScriptedModel, message
+from test_parity import FakeNative, ScriptedModel, message, broker_type
 
 try:
     from harbor.models.agent.context import AgentContext
@@ -21,14 +21,18 @@ except ImportError:
 @unittest.skipIf(StableToolBenchParityAgent is None, "Install Harbor to check its custom-agent seam")
 class HarborSeamTests(unittest.IsolatedAsyncioTestCase):
     async def test_driver_through_harbor_exec(self):
-        from copy import deepcopy
-        namespace = {"json": json, "deepcopy": deepcopy}
-        exec(definitions((TEMPLATE / "environment/broker/broker.py").read_text(), ["Trial"]), namespace)
         native = FakeNative()
-        trial = namespace["Trial"]({"query_id": 608, "query": native.input_description}, native)
+        trial = broker_type()({"query_id": 608, "query": native.input_description}, native)
+        controller_records = []
 
         class OfflineEnvironment:
+            async def service_exec(self, command, service, timeout_sec):
+                assert service == "broker"
+                controller_records.append(json.loads(shlex.split(command)[-2]))
+                return SimpleNamespace(return_code=0, stdout="", stderr="")
+
             async def exec(self, command, timeout_sec):
+                assert isinstance(timeout_sec, int)
                 argv = shlex.split(command)
                 if argv == ["stb-tool", "list"]:
                     data = {"query_id": 608, "query": native.input_description,
@@ -54,6 +58,7 @@ class HarborSeamTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(context.metadata["tool_calls"], 25)
             self.assertEqual(len(native.calls), 25)
             self.assertEqual(context.n_input_tokens, 0)
+            self.assertEqual([r["execution_status"] for r in controller_records], ["running", "completed"])
 
 
 if __name__ == "__main__":

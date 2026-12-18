@@ -155,6 +155,7 @@ def make_task(task_dir, repo, tools_root, archive, query, runtime, tool_eval, li
     public_query = {k: query[k] for k in ("query_id", "query", "api_list")}
     save_json(broker / "query.json", public_query)
     (broker / "native.py").write_text(runtime)
+    shutil.copyfile(Path(__file__).with_name("runtime.py"), broker / "runtime.py")
     (broker / "UPSTREAM-LICENSE").write_text(license_text)
     for path, content in tool_eval.items():
         dest = tests / "tooleval" / path

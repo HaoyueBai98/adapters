@@ -2,11 +2,16 @@
 import json
 import os
 from copy import deepcopy
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
+import threading
+import time
 
 from native import contain, get_white_list, rapidapi_wrapper, standardize
+from runtime import (Budget, InfrastructureFailure, MAX_AGENT_REQUEST_BYTES, bind_requests,
+                     failure_kind, guarded_step)
 
 
 def build_environment():
@@ -30,8 +35,49 @@ class Trial:
         self.closed = False
         self.failure = None
         self.turns = []
+        self.budget = None
+        self.in_flight = False
+        self.state_lock = threading.Lock()
+        self.call_lock = threading.Lock()
+        self.cached_snapshot = self._snapshot()
 
     def snapshot(self):
+        # Never wait for a network call. Only completed operations enter this
+        # cache; collection during an active operation is explicitly incomplete.
+        with self.state_lock:
+            result = deepcopy(self.cached_snapshot)
+            if self.in_flight:
+                result["infrastructure_failure"] = "tool_turn_in_progress"
+            elif self.failure:
+                result["infrastructure_failure"] = self.failure
+            return result
+
+    @contextmanager
+    def operation(self):
+        with self.call_lock:
+            if self.budget is None:
+                self.budget = Budget()
+                controller = Path("/stb-trace/controller.json")
+                if controller.exists():
+                    # This file is written via controller-only service_exec,
+                    # never through an agent-accessible HTTP route.
+                    state = json.loads(controller.read_text())
+                    self.budget.tighten(state["deadline_monotonic"] - time.monotonic())
+                bind_requests(self.env, self.budget)
+            with self.state_lock:
+                self.in_flight = True
+            try:
+                self.budget.remaining()
+                yield
+            except InfrastructureFailure as exc:
+                self.failure = exc.kind
+                raise
+            finally:
+                with self.state_lock:
+                    self.cached_snapshot = self._snapshot()
+                    self.in_flight = False
+
+    def _snapshot(self):
         messages = [{"role": "system", "content": self.env.task_description},
                     {"role": "user", "content": self.query["query"]}]
         chain = []
@@ -83,6 +129,10 @@ class Trial:
 
 
     def call(self, name, arguments):
+        with self.operation():
+            return self._call(name, arguments)
+
+    def _call(self, name, arguments):
         if self.failure:
             raise RuntimeError("Trial has an infrastructure failure")
         if self.closed:
@@ -94,6 +144,10 @@ class Trial:
         return result
 
     def turn(self, message):
+        with self.operation():
+            return self._turn(message)
+
+    def _turn(self, message):
         """Execute a whole assistant turn before applying the upstream stop rule."""
         if self.failure or self.closed:
             raise ValueError("This trial has already ended")
@@ -126,17 +180,11 @@ class Trial:
 
     def execute(self, name, arguments):
         try:
-            observation, code = self.env.step(action_name=name, action_input=arguments)
-            # The upstream wrapper reserves 5 for an HTTP timeout and 12 for
-            # invalid HTTP status/JSON. Modeled tool errors use other codes.
-            if code in (5, 12):
-                raise RuntimeError(f"MirrorAPI transport status {code}")
+            observation, code = guarded_step(self.env, name, arguments, self.budget)
             self.events.append({"name":name,"arguments":arguments,"observation":observation,"code":code})
         except Exception as exc:
-            self.failure = f"{type(exc).__name__} while processing a native tool action"
-            if isinstance(exc, RuntimeError) and str(exc).startswith("MirrorAPI transport status "):
-                self.failure = str(exc)
-            raise RuntimeError(self.failure) from exc
+            self.failure = failure_kind(exc)
+            raise InfrastructureFailure(self.failure) from None
         return {"observation":observation,"code":code}
 
 
@@ -167,7 +215,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         try:
             size = int(self.headers.get("Content-Length", "0"))
-            if size <= 0 or size > 1048576:
+            if size <= 0 or size > MAX_AGENT_REQUEST_BYTES:
                 raise ValueError("invalid request length")
             req = json.loads(self.rfile.read(size))
             if self.path == "/turn":
@@ -187,6 +235,6 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     query, env = build_environment()
-    server = HTTPServer((os.getenv("STB_BROKER_BIND", "0.0.0.0"), int(os.getenv("STB_BROKER_PORT", "8090"))), Handler)
+    server = ThreadingHTTPServer((os.getenv("STB_BROKER_BIND", "0.0.0.0"), int(os.getenv("STB_BROKER_PORT", "8090"))), Handler)
     server.trial = Trial(query, env)
     server.serve_forever()

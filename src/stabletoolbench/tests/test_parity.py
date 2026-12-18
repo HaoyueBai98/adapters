@@ -1,14 +1,26 @@
 """Offline scripted responses exercise real pinned CoT@1 and answer conversion."""
 from copy import deepcopy
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
 import random
+import threading
+import time
 from tempfile import TemporaryDirectory
 import unittest
 
 from stabletoolbench.adapter import TEMPLATE, definitions, upstream_text
 from stabletoolbench.parity import ToolIO, load_chain, run_trial
+from stabletoolbench.runtime import Budget, InfrastructureFailure, bind_requests, failure_kind, guarded_step
+
+
+def broker_type():
+    namespace = {key: globals()[key] for key in (
+        "json", "deepcopy", "contextmanager", "threading", "time", "Path", "Budget",
+        "InfrastructureFailure", "bind_requests", "failure_kind", "guarded_step")}
+    exec(definitions((TEMPLATE / "environment/broker/broker.py").read_text(), ["Trial"]), namespace)
+    return namespace["Trial"]
 
 
 def message(names=("work",), content=None):
@@ -63,6 +75,8 @@ class FakeNative:
             return "giving up", 4
         if action_name == "transport_error":
             return "transport failure", 12
+        if action_name == "infrastructure_error":
+            raise InfrastructureFailure("simulator_transport")
         return "observation", 0
 
     def check_success(self):
@@ -79,9 +93,7 @@ class ParityTests(unittest.TestCase):
         cls.chain, _ = load_chain(cls.repo)
         # The deployed broker's imports refer to a generated native.py. Load
         # its unchanged Trial class without constructing services or a server.
-        ns = {"json": json, "deepcopy": deepcopy}
-        exec(definitions((TEMPLATE / "environment/broker/broker.py").read_text(), ["Trial"]), ns)
-        cls.trial_type = ns["Trial"]
+        cls.trial_type = broker_type()
         # Use the pinned converter and graph classes, omitting UI imports.
         graph = {}
         prefix = "toolbench/tooleval/"
@@ -115,7 +127,8 @@ class ParityTests(unittest.TestCase):
             record = run_trial(self.repo, model, io, Path(directory) / "trial", "harbor", 608)
             actual = json.loads((Path(directory) / "trial/608_CoT@1.json").read_text())
             package = json.loads((Path(directory) / "trial/answer.json").read_text())
-            self.assertEqual(package, {"query_id": 608, "raw": actual, "infrastructure_failure": None})
+            self.assertEqual(package, {"query_id": 608, "raw": actual, "infrastructure_failure": None,
+                                       "attempt_id": record["attempt_id"]})
         self.assertEqual(record["final_depth"], depth)
         self.assertEqual(record["tool_calls"], calls)
         self.assertEqual(record["model_calls"], reference_model.calls)
@@ -167,7 +180,7 @@ class ParityTests(unittest.TestCase):
     def test_transport_failure_stays_unscoreable(self):
         broker = self.trial_type({"query_id": 608, "query": "test"}, FakeNative())
         with self.assertRaises(RuntimeError):
-            broker.turn(message(("work", "transport_error")))
+            broker.turn(message(("work", "infrastructure_error")))
         self.assertIsNotNone(broker.snapshot()["infrastructure_failure"])
         with self.assertRaises(ValueError):
             broker.turn(message())
@@ -178,7 +191,7 @@ class ParityTests(unittest.TestCase):
         with TemporaryDirectory() as directory:
             output = Path(directory) / "trial"
             with self.assertRaises(RuntimeError):
-                run_trial(self.repo, ScriptedModel([message(("work", "transport_error"))]),
+                run_trial(self.repo, ScriptedModel([message(("work", "infrastructure_error"))]),
                           io, output, "harbor", 608)
             record = json.loads((output / "run.json").read_text())
             self.assertEqual(record["stop_reason"], "execution_error")
