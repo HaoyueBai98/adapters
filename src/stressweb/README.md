@@ -12,7 +12,7 @@ StressWeb measures whether a web agent can finish the same task when the interfa
 
 The agent uses the `browser` command to inspect the upstream Playwright DOM observation, view screenshots and perform the original actions. A separate browser service owns the upstream Node API, React application, browser context and trajectory. Its website and backend listen on loopback. The only network interface offered to the agent by this service accepts browser actions and observations. Grading runs in a fresh verifier environment and reads the browser service's artifact directly.
 
-Each reference solution interacts with visible controls and checks the rendered outcome. Note Q1 creates and saves a bold document. Note Q4 creates a folder in Personal Workspace. The original evaluator produces a checkpoint vector, a checkpoint fraction and a binary `overall_success`. Harbor exposes the latter as the primary reward and saves the detailed upstream result in `/logs/verifier/checkpoints.json`. For checkpoint comparisons across queries, sum passed checkpoints and divide by total checkpoints.
+Each reference solution interacts with visible controls and checks the rendered outcome. Note Q1 creates and saves a bold document. Note Q4 creates a folder in Personal Workspace. The original evaluator produces a checkpoint vector, a checkpoint fraction and a binary `overall_success`. Harbor writes `reward` (binary task success) and `checkpoint_pass_rate` to `/logs/verifier/reward.json`, and saves the detailed upstream result in `/logs/verifier/checkpoints.json`. For checkpoint comparisons across queries, sum passed checkpoints and divide by total checkpoints.
 
 ## Generated Task Structure
 
@@ -45,11 +45,13 @@ uv run stressweb --output-dir ./tasks --cache-dir ./inputs
 uv run stressweb --output-dir ./one --cache-dir ./inputs --task-ids note-q1-clean
 ```
 
-The generator supports `--limit`, `--task-ids`, `--overwrite` and `--split parity`. The proposed parity split contains the same 12 paired task IDs. Its scope is recorded in `src/stressweb/manifest.json`. The generator verifies all source assets against `sources.json` and reuses verified cached files.
+The generator supports `--limit`, `--task-ids`, `--overwrite` and `--split parity`. The default `note` split and the proposed `parity` split currently select the same 12 task IDs: parity covers this entire adapted subset. Both splits generate the adapted Note subset. Their scope is recorded in `src/stressweb/manifest.json`. The generator verifies all source assets against `sources.json` and reuses verified cached files.
 
 ## Comparison with Original Benchmark (Parity)
 
-Formal parity is pending team confirmation. The proposed comparison covers Q1 and Q4 paired across all six adapted conditions. It uses the same NoteWebsiteAgent prompt, screenshot history, DOM/action protocol, 100-step budget, multimodal model and query evaluators on the original and Harbor sides. The proposed sequence is a paired sanity run followed by three runs per side. A standard CLI-agent experiment would separately exercise the browser command. The exact model ID, parity scope and CLI sample are subject to confirmation.
+Formal parity is pending. The proposed comparison uses **DeepSeek V4.1 Flash**, as suggested in the PR review, with the same NoteWebsiteAgent prompt, screenshot history, browser observation/action protocol, 100-step budget and query evaluators on both sides. It covers Q1 and Q4 across all six adapted conditions. The plan is a paired Q1 sanity run on the six variants, then one full 12-task run on each side, followed by two more full runs on each side. A separate six-case Codex CLI check would exercise Q1 through the browser command. The provider's exact API model identifier and image support must be verified in the sanity check; the provider alias and Codex CLI version, model and budget remain to be finalized.
+
+The provisional budget is **$50 total**, covering the proposed 84 DeepSeek runs (12 sanity plus 72 formal), six Codex CLI runs and container use. Revise this estimate from sanity-run usage before scaling up. Formal scope and execution still require team confirmation. `parity_experiment.json` will be added with the measured results after the runs. The metadata keeps the completed parity count at zero.
 
 A driver for each side is provided in `scripts/parity/`. Point `STRESSWEB_UPSTREAM` to the pinned checkout's `StressWeb` directory. Use the same `STRESSWEB_MODEL`, `STRESSWEB_MODEL_BASE_URL` (OpenAI-compatible API base) and `STRESSWEB_MODEL_API_KEY` in the host environment on both sides. The client implements the upstream `test_api.call_openai` interface and sends the original multimodal messages with a 16,384-token response budget. Both drivers load the same hash-verified agent source with literal braces escaped in two JSON examples.
 
@@ -64,11 +66,20 @@ harbor run -p "./tasks/$task" -a harbor_note:StressWebNoteAgent -m "$STRESSWEB_M
 
 | Agent | Model | Metric | Runs | Dataset Size | Original (mean ± SEM) | Harbor (mean ± SEM) |
 |---|---|---|---:|---:|---|---|
-| Pending | Pending | Overall success and checkpoint success | 0 | 12 proposed | Pending | Pending |
+| NoteWebsiteAgent (proposed) | DeepSeek V4.1 Flash (provider ID pending) | Overall success and checkpoint success | 0 | 12 proposed | Pending | Pending |
 
 ## Notes & Caveats
 
-The scope uses the first document-creation query and first in-workspace folder-creation query. Each is paired with all published Note site variants: `clean`, `chaos`, `failed`, `perturbed`, `semanticE` and `semanticS`. Each task uses its own variant's backend fixture, frontend entry point and npm lockfiles. The seventh upstream condition, `dom`, depends on a runtime perturbation selection missing from the released batch runner. Query 3 requires creating a workspace, an operation unsupported by the published popup variant. The six website variants use the original controller's default filter and perturbation lists. Batch-specific overrides require author confirmation for formal parity.
+This initial adapter deliberately limits its scope to two Note workflows with implemented browser-only reference solutions: the first document-creation query (Q1) and first in-workspace folder-creation query (Q4). Each is paired with all six published Note website variants: `clean`, `chaos`, `failed`, `perturbed`, `semanticE` and `semanticS`. Each task uses its own variant's backend fixture, frontend entry point and npm lockfiles. This yields 12 of the full release's 1,043 query-condition instances. The exclusions below account for all remaining instances; selection was made before model parity runs.
+
+| Excluded scope | Instances | Reason |
+|---|---:|---|
+| Note Q2 and Q5–Q15, all seven conditions | 84 | These additional workflows are outside this initial two-workflow scope. Their reference solutions and Harbor execution have not been implemented and validated. |
+| Note Q3, all seven conditions | 7 | Q3 requires creating a workspace, which is unsupported by the published popup (`perturbed`) variant. The entire paired Q3 group is omitted to retain the same queries across adapted variants. |
+| Note Q1 and Q4 under `dom` | 2 | This condition depends on a runtime perturbation selection missing from the released batch runner; the other six conditions use published website variants. |
+| All queries and conditions for `calendar`, `ecom`, `email`, `file`, `food`, `management`, `network`, `reservation` and `transportation` | 938 | Each of these nine sites is outside the initial Note-only scope. Their environments, reference solutions and evaluator integration have not been adapted or validated here. |
+
+The site names and query counts follow the [pinned upstream scenario list](https://github.com/inclusionAI/AWorld-RL/blob/be52dbf33051c9b86e8e4d3c4e2394548906c75b/StressWeb/README.md#supported-test-scenarios). Any parity conclusion applies only to the adapted Note subset. Its 12 instances contain two distinct queries; repeated runs characterize stochastic variation within these workflows. The six website variants use the original controller's default filter and perturbation lists. Batch-specific overrides require author confirmation for formal parity.
 
 The browser has a 1920×1080 viewport. Its recorder saves browser-produced raw HTML, screenshots and executed actions. On a no-action trial it supplies the initial page as the final state. The clean initial page receives one of four upstream checkpoints on Q1 and zero of four on Q4. The binary reward requires every checkpoint. The Note application and browser keep their upstream stochastic behavior. Separate trials can exercise different disruptions.
 

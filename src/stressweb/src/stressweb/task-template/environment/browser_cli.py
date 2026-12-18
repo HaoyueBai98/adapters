@@ -3,7 +3,9 @@ import argparse
 import base64
 import json
 import os
+import sys
 from pathlib import Path
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 def request(path, payload=None):
@@ -33,4 +35,15 @@ def main():
         print(json.dumps(result, ensure_ascii=False))
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except HTTPError as error:
+        try:
+            detail = json.load(error).get("error", error.reason)
+        except (ValueError, AttributeError):
+            detail = error.reason
+        print(json.dumps({"error": str(detail), "http_status": error.code}), file=sys.stderr)
+        raise SystemExit(2)
+    except (URLError, TimeoutError) as error:
+        print(json.dumps({"error": str(error)}), file=sys.stderr)
+        raise SystemExit(2)

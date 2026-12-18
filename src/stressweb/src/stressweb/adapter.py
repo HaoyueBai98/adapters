@@ -17,16 +17,22 @@ TASKS = {
     f"note-q{query}-{mode.lower()}": (query, mode)
     for query in MANIFEST["queries"] for mode in MANIFEST["modes"]
 }
+SPLITS = {"note": list(TASKS), "parity": MANIFEST["parity_task_ids"]}
 
 
 class StressWebAdapter:
-    def __init__(self, output_dir, cache_dir, task_ids=None, limit=None, overwrite=False):
+    def __init__(self, output_dir, cache_dir, task_ids=None, limit=None, overwrite=False, split="note"):
         self.output_dir = Path(output_dir)
         self.cache = Path(cache_dir)
-        self.task_ids = list(TASKS) if task_ids is None else task_ids
-        unknown = set(self.task_ids) - TASKS.keys()
+        if split not in SPLITS:
+            raise ValueError(f"Unknown split: {split}")
+        selected = SPLITS[split]
+        if set(selected) - TASKS.keys() or len(set(selected)) != len(selected):
+            raise ValueError(f"Invalid task manifest for split {split}")
+        self.task_ids = list(selected) if task_ids is None else task_ids
+        unknown = set(self.task_ids) - set(selected)
         if unknown or len(set(self.task_ids)) != len(self.task_ids):
-            raise ValueError(f"Unknown or duplicate task IDs: {self.task_ids}")
+            raise ValueError(f"Unknown or duplicate task IDs for split {split}: {self.task_ids}")
         if limit is not None:
             if limit < 0:
                 raise ValueError("--limit must be nonnegative")

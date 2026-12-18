@@ -62,10 +62,11 @@ class Session:
 
     async def record(self, action, result):
         kind = action["action_type"] if action else None
+        terminal = kind if self.finished else None
         stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
-        if kind != "FAIL":
+        if terminal != "FAIL":
             obs = await self.observation(with_screen=True)
-            prefix = "initial" if kind is None else "final" if kind == "DONE" else "step"
+            prefix = "initial" if kind is None else "final" if terminal == "DONE" else "step"
             stem = f"{prefix}_{self.steps}_{stamp}"
             raw = obs["raw_dom"].encode()
             self.save_blob(stem + "_raw.html", raw)
@@ -75,7 +76,7 @@ class Session:
                 self.save_blob("final_0_nop_raw.html", raw)
                 entry = {"state":"initial", "task":self.query, "start_url":self.frontend,
                          "page_info":obs["page_info"]}
-            elif kind == "DONE":
+            elif terminal == "DONE":
                 entry = {"action":action, "state":"done"}
             else:
                 entry = {"action":action, "result":result, "page_info":obs["page_info"]}
@@ -84,9 +85,9 @@ class Session:
             with path.open("a") as out:
                 out.write(json.dumps(entry) + "\n")
             self.hashes[path.name] = hashlib.sha256(path.read_bytes()).hexdigest()
-        reason = "done" if kind == "DONE" else "fail" if kind == "FAIL" else "active"
+        reason = "done" if terminal == "DONE" else "fail" if terminal == "FAIL" else "active"
         summary = {"query": self.query, "steps": self.steps, "execution_time": time.monotonic()-self.started,
-                   "reason":reason, "success":kind == "DONE"}
+                   "reason":reason, "success":terminal == "DONE"}
         self.save_blob("result.json", json.dumps(summary).encode())
         self.save_status("complete")
 
@@ -105,9 +106,18 @@ class Session:
                 return {"screenshot": await self.controller.get_screenshot()}
             if path != "/act":
                 raise ValueError("Unsupported request")
-            action = validate_action(body, self.frontend)
             if self.finished or self.steps >= 100:
                 raise ValueError("Session is complete")
+            # Malformed requests are transport errors; rejected action attempts
+            # are ordinary failed steps, as in the upstream agent loop.
+            if not isinstance(body, dict) or not isinstance(body.get("action_type"), str) or not body["action_type"]:
+                raise ValueError("An action_type string is required")
+            action = {"action_type": body["action_type"], "parameters": body.get("parameters", {})}
+            try:
+                action = validate_action(body, self.frontend)
+                rejected = None
+            except ValueError as error:
+                rejected = {"success": False, "error": str(error)}
             # Commit a pending marker before any state change, including the browser action.
             self.save_status("pending")
             if self.steps == 0:
@@ -115,8 +125,8 @@ class Session:
                 self.hashes.pop("final_0_nop_raw.html")
             self.steps += 1
             try:
-                result = await self.controller.execute_action(action)
-                self.finished = action["action_type"] in {"DONE", "FAIL"}
+                result = rejected if rejected is not None else await self.controller.execute_action(action)
+                self.finished = rejected is None and action["action_type"] in {"DONE", "FAIL"}
                 if not self.finished:
                     await asyncio.sleep(1)
                 await self.record(action, result)

@@ -13,7 +13,8 @@ def main():
     parser.add_argument("--cache-dir", type=Path, default=Path(os.environ.get("XDG_CACHE_HOME",
                         Path.home() / ".cache")) / "harbor-stressweb")
     args = parser.parse_args()
-    StressWebAdapter(args.output_dir, args.cache_dir, args.task_ids, args.limit, args.overwrite).run()
+    StressWebAdapter(args.output_dir, args.cache_dir, args.task_ids, args.limit, args.overwrite,
+                     split=args.split).run()
 
 if __name__ == "__main__":
     main()

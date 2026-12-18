@@ -60,6 +60,8 @@ class StressWebNoteAgent(BaseAgent):
                     raise RuntimeError("Model API failed; see the upstream run output")
                 command = "browser act " + shlex.quote(json.dumps(action))
                 response = await environment.exec(command, timeout_sec=120)
+                if response.return_code not in (0, 1):
+                    raise RuntimeError(f"Browser transport failed: {response.stderr}")
                 try:
                     result = json.loads(response.stdout or "")
                 except ValueError as exc:
@@ -68,5 +70,5 @@ class StressWebNoteAgent(BaseAgent):
                 policy.current_step += 1
                 context.metadata = {"steps":policy.current_step, "last_action":kind}
                 (self.logs_dir/"actions.json").write_text(json.dumps(policy.action_history))
-                if kind in {"DONE","FAIL"}:
+                if kind in {"DONE","FAIL"} and result.get("success"):
                     break

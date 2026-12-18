@@ -81,7 +81,9 @@ def main():
         raise RuntimeError(measured["error"])
     output.mkdir(parents=True, exist_ok=True)
     (output / "checkpoints.json").write_text(json.dumps(measured, indent=2) + "\n")
-    (output / "reward.txt").write_text(f"{int(measured['overall_success'])}\n")
+    rewards = {"reward": int(measured["overall_success"]),
+               "checkpoint_pass_rate": measured["success_rate"]}
+    (output / "reward.json").write_text(json.dumps(rewards) + "\n")
 
 
 if __name__ == "__main__":
