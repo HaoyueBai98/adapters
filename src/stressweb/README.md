@@ -28,7 +28,7 @@ harbor run -c src/stressweb/run_stressweb.yaml
 harbor run -p datasets/stressweb/note-q1-clean -a nop -e docker
 ```
 
-On Harbor 0.26.0 with Daytona, the original WIP tasks (`ee352e5`) passed 12/12 reference solutions and 48/48 upstream checkpoints. Both clean no-action controls scored 0.0 for task success. The archived Q1 control includes a synthetic final page that earned one checkpoint. The current recorder retains only the upstream initial snapshot for no-action trials. [Harbor summary screenshot](evidence/oracle.png) · [Per-task Harbor rewards and checkpoints](evidence/oracle.json)
+On Harbor 0.26.0 with Daytona, the reference solutions at `8219259` passed all 12 tasks and all 48 upstream checkpoints. The two clean no-action controls scored zero on both metrics (0/2 tasks and 0/8 checkpoints). [Harbor summary screenshot](evidence/oracle.png) · [Per-task Harbor rewards and checkpoints](evidence/oracle.json)
 
 In a native Chromium run with the current recorder, all 12 reference solutions passed all 48 checkpoints. Both clean no-action controls scored zero for task success and checkpoint success. To reproduce a single case with Chromium and Node installed, use a new directory for each run.
 
