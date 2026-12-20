@@ -47,7 +47,9 @@ harbor run -e docker -p datasets/stabletoolbench -a oracle -n 1
 
 On Daytona, use the adapter's private relay to connect each broker to the simulator on the controller. The host-side paired driver reaches the model from the controller. A standard in-container CLI will need a scoped inference route and its dependencies staged before the planned live run. Verify private broker connectivity and agent network isolation on the selected backend before collecting live results. [Private Daytona relay](RELAY.md)
 
-**At revision `b9f7bf3`, all five oracle tasks scored 1.0 on Daytona.** The Judge (`gpt-4.1-2025-04-14`) gave three Solved votes on each task. All five no-action controls scored 0.0. For queries 608 and 1073, we verified that the generated files, executable permissions and both Harbor task hashes matched the previously graded tasks, then reused those results. Queries 23982, 66018 and 79620 ran with the same simulator and Judge settings. The current revision awaits a fresh oracle and no-action run and a standard CLI trajectory. [Terminal screenshot](evidence/oracle.png) · [Per-query results and checksums](evidence/oracle.json)
+**At revision `b9f7bf3`, all five oracle tasks scored 1.0 on Daytona.** The Judge (`gpt-4.1-2025-04-14`) gave three Solved votes on each task. All five no-action controls scored 0.0. For queries 608 and 1073, we verified that the generated files, executable permissions and both Harbor task hashes matched the previously graded tasks, then reused those results. Queries 23982, 66018 and 79620 ran with the same simulator and Judge settings. [Terminal screenshot](evidence/oracle.png) · [Per-query results and checksums](evidence/oracle.json)
+
+At `62efd22`, all five [Daytona no-action controls](evidence/controls.json) scored 0.0 without calling the Judge. These runs used the pinned images, isolated agent network, and separate verifier. A fresh judged oracle run and standard CLI trajectory are pending.
 
 ## Usage: Create Task Directories
 
