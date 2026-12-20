@@ -49,7 +49,7 @@ On Daytona, use the adapter's private relay to connect each broker to the simula
 
 **At revision `b9f7bf3`, all five oracle tasks scored 1.0 on Daytona.** The Judge (`gpt-4.1-2025-04-14`) gave three Solved votes on each task. All five no-action controls scored 0.0. For queries 608 and 1073, we verified that the generated files, executable permissions and both Harbor task hashes matched the previously graded tasks, then reused those results. Queries 23982, 66018 and 79620 ran with the same simulator and Judge settings. [Terminal screenshot](evidence/oracle.png) · [Per-query results and checksums](evidence/oracle.json)
 
-At `62efd22`, all five [Daytona no-action controls](evidence/controls.json) scored 0.0 without calling the Judge. These runs used the pinned images, isolated agent network, and separate verifier. A fresh judged oracle run and standard CLI trajectory are pending.
+At `62efd22`, all five [Daytona no-action controls](evidence/controls.json) scored 0.0 without calling the Judge. These runs used the pinned images, isolated agent network, and separate verifier. In a [native replay](evidence/mirror-replay.json), the generated brokers forwarded 12 reference calls to MirrorAPI-Cache and collected a valid `Finish` on each of the five tasks. This replay measured tool execution only. A fresh judged oracle run and a standard CLI trajectory are pending.
 
 ## Usage: Create Task Directories
 
