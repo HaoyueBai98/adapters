@@ -250,8 +250,8 @@ class StableToolBenchAdapter:
         if not set(wanted) <= TASKS.keys():
             raise ValueError(f"Supported development IDs are {list(TASKS)}")
         if self.limit is not None:
-            if self.limit < 0:
-                raise ValueError("--limit must be nonnegative")
+            if self.limit < 1:
+                raise ValueError("--limit must be positive")
             wanted = wanted[:self.limit]
         self.output_dir.mkdir(parents=True, exist_ok=True)
         with TemporaryDirectory(dir=self.output_dir) as staging:

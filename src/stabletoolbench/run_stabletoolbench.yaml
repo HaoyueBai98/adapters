@@ -8,5 +8,8 @@ environment:
   delete: true
 agents:
   - name: oracle
+  # - name: nop
+  # - import_path: stabletoolbench.parity_agent:StableToolBenchParityAgent
+  #   model_name: deepseek-v4.1-flash
 datasets:
   - path: datasets/stabletoolbench

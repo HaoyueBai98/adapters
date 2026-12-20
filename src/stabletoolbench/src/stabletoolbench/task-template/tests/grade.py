@@ -89,5 +89,6 @@ if __name__ == "__main__":
     parser.add_argument("--results", type=Path, default=Path("/logs/verifier"))
     args = parser.parse_args()
     # A retried/manual grade must never inherit an earlier reward on error.
-    (args.results/"reward.txt").unlink(missing_ok=True)
+    for filename in ("reward.txt", "details.json"):
+        (args.results / filename).unlink(missing_ok=True)
     grade(args.trace, args.results)

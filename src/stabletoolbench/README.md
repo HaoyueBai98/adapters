@@ -54,7 +54,7 @@ On Daytona, use the adapter's private relay to connect each broker to the simula
 ```sh
 cd src/stabletoolbench
 uv sync --locked
-uv run stabletoolbench --output-dir datasets/stabletoolbench
+uv run stabletoolbench --output-dir datasets/stabletoolbench --split parity
 uv run stabletoolbench --output-dir datasets/single --task-ids 1073
 ```
 
@@ -66,7 +66,7 @@ The first generator command produces all five tasks using public inputs. It fetc
 | `--toolenv-dir` | `STB_TOOLENV_DIR` | ToolBench tool directory containing the `Data`, `Entertainment` and `Travel` subdirectories |
 | `--baseline-archive` | `STB_BASELINE_ARCHIVE` | Official `data_baselines.zip`, required for 23982, 66018 and 79620 |
 
-`--task-ids` selects individual query IDs or task directory names. `--limit` takes the first N in the selected order and `--overwrite` regenerates existing tasks.
+`--split parity` selects the same five fixed queries as the default generator. `--task-ids` selects individual query IDs or task directory names. `--limit` takes the first N in the selected order and `--overwrite` regenerates existing tasks.
 
 ## Comparison with Original Benchmark (Parity)
 
@@ -76,7 +76,7 @@ Formal parity is pending team confirmation. The proposed comparison uses SoPR al
 |---|---|---|---:|---|---|---|
 | Pending team confirmation | Pending | SoPR | 0 | 5 proposed | — | — |
 
-The proposed evaluated model is **DeepSeek V4.1 Flash**, with **`gpt-4.1-2025-04-14`** as the Judge. Freeze the exact model ID available through the team's provider before running. The proposal still covers the same five tasks: one sanity run per side, then three full runs per side, plus a separate Codex CLI check. The estimated budget is **$10**, using the existing MirrorAPI service. Codex's exact version/model remains to be confirmed.
+The proposed evaluated model is **DeepSeek V4.1 Flash** (`deepseek-v4.1-flash`), with **`gpt-4.1-2025-04-14`** as the Judge. Check availability first. If the provider only offers `gpt-4.1`, record the alias and returned model ID and keep the same configuration throughout both sides. The proposal still covers the same five tasks: one sanity run per side, then three full runs per side, plus a separate Codex CLI check. The estimated budget is **$10**, using the existing MirrorAPI service. Codex's exact version/model remains to be confirmed.
 
 Both entry points now execute the unchanged `single_chain`, tree and prompt definitions read from upstream commit `aa4ed9f`. The original entry point calls its native `rapidapi_wrapper`; the Harbor custom agent sends each complete assistant turn through `stb-tool turn`. The trusted broker executes and records the calls and observations. The same small OpenAI-compatible client is used on both sides because upstream `ChatGPTFunction` rejects model names not starting with `gpt`. Its explicit proposed settings are temperature 0, 1,024 output tokens, zero frequency/presence penalties, thinking disabled and no automatic retries. Verify provider support for these settings before the paid sanity check. The prompts, function schemas and 1,024-character observation truncation are unchanged.
 
@@ -146,7 +146,7 @@ The accounting report lists planned, attempted and scored counts for each side a
 
 ## Notes & Caveats
 
-The initial registry proposal covers these five fixed `G1_instruction` queries. We retained two queries evaluated during development (608 and 1073) and fixed three additional IDs before their Harbor oracle runs. Each has a published CoT@1 tool-call sequence ending in `Finish` and matching tool definitions, which provide a reproducible starting point for a live oracle. The actions for 608 and 1073 come from the repository's `data_example/answer/virtual_chatgpt_cot` sample. Those for 23982, 66018 and 79620 come from `data_baselines/chatgpt_cot/G1_instruction` in the official baseline archive. The source manifest records the exact paths and SHA-256 digests. [Five-task source manifest](src/stabletoolbench/sources.json)
+The [initial registry proposal](https://github.com/harbor-index/adapters/pull/31) covers these five fixed `G1_instruction` queries. We retained two queries evaluated during development (608 and 1073) and fixed three additional IDs before their Harbor oracle runs. Each has a published CoT@1 tool-call sequence ending in `Finish` and matching tool definitions, which provide a reproducible starting point for a live oracle. The actions for 608 and 1073 come from the repository's `data_example/answer/virtual_chatgpt_cot` sample. Those for 23982, 66018 and 79620 come from `data_baselines/chatgpt_cot/G1_instruction` in the official baseline archive. The source manifest records the exact paths and SHA-256 digests. [Five-task source manifest](src/stabletoolbench/sources.json)
 
 This purposive sample covers five of the 163 queries in the split. Moving one query's SoPR from 0 to 1 moves the five-query mean by 20 percentage points, so report per-query results alongside the run means. The upstream guide uses `gpt-4-turbo-preview` for standard judging and lists `gpt-4o` in its MirrorAPI-Cache results. Our proposed `gpt-4.1-2025-04-14` Judge supports a paired comparison within this five-query scope. [Upstream evaluation guide and results](https://github.com/THUNLP-MT/StableToolBench/blob/aa4ed9f4737ad98bd706663f01d63623c3427812/README.md)
 
