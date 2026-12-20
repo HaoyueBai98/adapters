@@ -70,5 +70,5 @@ class StressWebNoteAgent(BaseAgent):
                 policy.current_step += 1
                 context.metadata = {"steps":policy.current_step, "last_action":kind}
                 (self.logs_dir/"actions.json").write_text(json.dumps(policy.action_history))
-                if kind in {"DONE","FAIL"} and result.get("success"):
+                if kind in ("DONE", "FAIL") and result.get("success"):
                     break

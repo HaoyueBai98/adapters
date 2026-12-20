@@ -28,6 +28,7 @@ class Session:
         self.hashes = {}
         self.steps = 0
         self.finished = False
+        self.sealed = False
         self.lock = asyncio.Lock()
         self.started = time.monotonic()
 
@@ -66,14 +67,12 @@ class Session:
         stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
         if terminal != "FAIL":
             obs = await self.observation(with_screen=True)
-            prefix = "initial" if kind is None else "final" if terminal == "DONE" else "step"
+            prefix = "initial" if action is None else "final" if terminal == "DONE" else "step"
             stem = f"{prefix}_{self.steps}_{stamp}"
             raw = obs["raw_dom"].encode()
             self.save_blob(stem + "_raw.html", raw)
             self.save_blob(stem + ".png", base64.b64decode(obs["screenshot"], validate=True))
-            if kind is None:
-                # Supply the initial live page only for a Harbor trial with zero actions.
-                self.save_blob("final_0_nop_raw.html", raw)
+            if action is None:
                 entry = {"state":"initial", "task":self.query, "start_url":self.frontend,
                          "page_info":obs["page_info"]}
             elif terminal == "DONE":
@@ -95,6 +94,16 @@ class Session:
         if path == "/ready":
             return {"ready": True}
         async with self.lock:
+            if path == "/seal":
+                # The collector waits for any in-flight action, then freezes its
+                # complete capture. An interrupted action must still fail closed.
+                status = json.loads((self.directory / "capture.json").read_text())
+                if status["phase"] not in ("complete", "sealed"):
+                    raise RuntimeError("Incomplete browser capture")
+                if not self.sealed:
+                    self.sealed = True
+                    self.save_status("sealed")
+                return {"sealed": True}
             if path == "/actions":
                 return [{"action_type": spec["action_type"], "parameters": {
                     name: value.get("description", "") for name, value in spec.get("parameters", {}).items()}}
@@ -106,12 +115,12 @@ class Session:
                 return {"screenshot": await self.controller.get_screenshot()}
             if path != "/act":
                 raise ValueError("Unsupported request")
-            if self.finished or self.steps >= 100:
+            if self.sealed or self.finished or self.steps >= 100:
                 raise ValueError("Session is complete")
             # Malformed requests are transport errors; rejected action attempts
             # are ordinary failed steps, as in the upstream agent loop.
-            if not isinstance(body, dict) or not isinstance(body.get("action_type"), str) or not body["action_type"]:
-                raise ValueError("An action_type string is required")
+            if not isinstance(body, dict) or "action_type" not in body:
+                raise ValueError("Missing action_type")
             action = {"action_type": body["action_type"], "parameters": body.get("parameters", {})}
             try:
                 action = validate_action(body, self.frontend)
@@ -120,9 +129,6 @@ class Session:
                 rejected = {"success": False, "error": str(error)}
             # Commit a pending marker before any state change, including the browser action.
             self.save_status("pending")
-            if self.steps == 0:
-                (self.directory / "final_0_nop_raw.html").unlink()
-                self.hashes.pop("final_0_nop_raw.html")
             self.steps += 1
             try:
                 result = rejected if rejected is not None else await self.controller.execute_action(action)
@@ -155,7 +161,9 @@ async def main(opts):
                 n = int(self.headers.get("Content-Length", 0))
                 if not 0 <= n <= 65536:
                     raise ValueError("Invalid request size")
-                if (self.command == "POST") != (self.path == "/act"):
+                if self.path == "/seal" and self.client_address[0] != "127.0.0.1":
+                    raise ValueError("Collection requires loopback")
+                if (self.command == "POST") != (self.path in ("/act", "/seal")):
                     raise ValueError("Incorrect request method")
                 body = json.loads(self.rfile.read(n)) if n else None
                 result = asyncio.run_coroutine_threadsafe(session.call(self.path, body), loop).result(120)

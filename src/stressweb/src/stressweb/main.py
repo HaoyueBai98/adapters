@@ -5,7 +5,7 @@ from .adapter import StressWebAdapter
 
 def main():
     parser = argparse.ArgumentParser(description="Generate pinned StressWeb Note tasks.")
-    parser.add_argument("--output-dir", type=Path, required=True)
+    parser.add_argument("--output-dir", type=Path, default=Path("datasets/stressweb"))
     parser.add_argument("--limit", type=int)
     parser.add_argument("--overwrite", action="store_true")
     parser.add_argument("--task-ids", nargs="+")

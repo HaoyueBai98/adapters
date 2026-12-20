@@ -26,10 +26,10 @@
         "added_agents": [
           "stressweb-note@be52dbf"
         ],
-        "parity_matching_agents": [],
-        "parity_unmatching_agents": [],
+        "parity_matching_agents": ["None"],
+        "parity_unmatching_agents": ["None"],
         "parity_costs": "$50",
-        "notes": "Initial Note-only scope: queries 1 and 4 paired over six released website variants. All other queries, sites and the dom condition are excluded as documented in README. Proposed parity uses DeepSeek V4.1 Flash (exact provider ID and image support to verify), with a paired sanity check and three full runs per side; six Codex CLI runs are separate. The $50 total is a provisional budget estimate including model and container use, to be refined after the sanity runs. Formal parity and registry publication are pending."
+        "notes": "Initial Note-only scope: queries 1 and 4 paired over six released website variants. All other queries, sites and the dom condition are excluded as documented in README. Proposed parity uses DeepSeek V4.1 Flash (deepseek-v4.1-flash, image support to verify), with a paired sanity check and three full runs per side; six Codex CLI runs are separate. The $50 total is a provisional budget estimate including model and container use, to be refined after the sanity runs. Formal parity and registry publication are pending."
       }
     ]
   }

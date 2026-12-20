@@ -13,11 +13,11 @@ ENGINE_NAME = re.compile(r"^\s*([a-zA-Z_0-9+:*-]+)\s*=")
 
 
 def validate_action(body, frontend):
-    if not isinstance(body, dict) or not isinstance(body.get("action_type"), str):
-        raise ValueError("An action_type string is required")
+    if not isinstance(body, dict) or "action_type" not in body:
+        raise ValueError("Missing action_type")
     kind = body["action_type"]
-    if kind not in SPECS:
-        raise ValueError("Unsupported action")
+    if not isinstance(kind, str) or kind not in SPECS:
+        raise ValueError(f"Unknown action type: {kind}")
     params = body.get("parameters", {})
     if not isinstance(params, dict) or params.keys() - SPECS[kind].keys():
         raise ValueError("Unknown parameters for this action")

@@ -57,14 +57,21 @@ class GenerationChecks(unittest.TestCase):
         subset = [self.ids[-1], self.ids[0], self.ids[1]]
         with patch.dict(generation.SPLITS, {"parity": subset}):
             self.assertEqual(self.adapter(split="parity", limit=2).task_ids, subset[:2])
-            self.assertEqual(self.adapter(split="parity", limit=0).task_ids, [])
             explicit = list(reversed(subset))
             self.assertEqual(
                 self.adapter(split="parity", task_ids=explicit, limit=1).task_ids,
                 explicit[:1],
             )
-        with self.assertRaises(ValueError):
-            self.adapter(limit=-1)
+        for limit in (0, -1):
+            with self.subTest(limit=limit), self.assertRaises(ValueError):
+                self.adapter(limit=limit)
+
+    def test_default_cli_output_matches_harbor_config(self):
+        with patch.object(sys, "argv", ["stressweb"]), patch.object(
+            generation.StressWebAdapter, "run", autospec=True
+        ) as run:
+            main()
+        self.assertEqual(run.call_args.args[0].output_dir, Path("datasets/stressweb"))
 
     def test_cli_forwards_split_before_run(self):
         subset = [self.ids[-1], self.ids[0]]

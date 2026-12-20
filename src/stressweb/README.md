@@ -10,7 +10,7 @@ StressWeb measures whether a web agent can finish the same task when the interfa
 
 ## Adapter Features
 
-The agent uses the `browser` command to inspect the upstream Playwright DOM observation, view screenshots and perform the original actions. A separate browser service owns the upstream Node API, React application, browser context and trajectory. Its website and backend listen on loopback. The only network interface offered to the agent by this service accepts browser actions and observations. Grading runs in a fresh verifier environment and reads the browser service's artifact directly.
+The agent uses the `browser` command to inspect the upstream Playwright DOM observation, view screenshots and perform the original actions. A separate browser service owns the upstream Node API, React application, browser context and trajectory. Its website and backend listen on loopback. The browser service connects only to an internal Compose network shared with the agent. The agent also connects to the default network for model access. The only network interface offered to the agent by this service accepts browser actions and observations. Grading runs in a fresh verifier environment and reads the browser service's artifact directly.
 
 Each reference solution interacts with visible controls and checks the rendered outcome. Note Q1 creates and saves a bold document. Note Q4 creates a folder in Personal Workspace. The original evaluator produces a checkpoint vector, a checkpoint fraction and a binary `overall_success`. The verifier writes the binary task reward to `/logs/verifier/reward.txt` and includes the same `reward` alongside `checkpoint_pass_rate` in `/logs/verifier/reward.json`. It saves the detailed upstream result in `/logs/verifier/checkpoints.json`. For checkpoint comparisons across queries, sum passed checkpoints and divide by total checkpoints.
 
@@ -20,36 +20,39 @@ Each task contains the agent instruction, task configuration, a Compose environm
 
 ## Run Evaluation / Harness
 
-From this adapter's directory, create the tasks and run the oracle using a Compose-capable Harbor provider. Run `nop` separately for a no-action control.
+From the repository root, generate the tasks and run the oracle with Docker Compose. The default output is `datasets/stressweb` relative to the working directory. Run `nop` separately for a no-action control.
 
 ```bash
-uv run stressweb --output-dir ./tasks --cache-dir ./inputs
-harbor run -p ./tasks -a oracle -e docker
-harbor run -p ./tasks/note-q1-clean -a nop -e docker
+uv run --project src/stressweb stressweb
+harbor run -c src/stressweb/run_stressweb.yaml
+harbor run -p datasets/stressweb/note-q1-clean -a nop -e docker
 ```
 
-On Harbor 0.26.0 with Daytona, all 12 reference solutions scored 1.0 and passed all 48 upstream checkpoints. The two clean no-action controls both scored 0.0. Q1 starts with one of four checkpoints satisfied and Q4 starts with zero. Running the same frozen tasks in the native browser harness also produced 12/12 successes and 48/48 checkpoints. [Harbor summary screenshot](evidence/oracle.png) · [Per-task Harbor rewards and checkpoints](evidence/oracle.json)
+On Harbor 0.26.0 with Daytona, the original WIP tasks (`ee352e5`) passed 12/12 reference solutions and 48/48 upstream checkpoints. Both clean no-action controls scored 0.0 for task success. The archived Q1 control includes a synthetic final page that earned one checkpoint. The current recorder retains only the upstream initial snapshot for no-action trials. [Harbor summary screenshot](evidence/oracle.png) · [Per-task Harbor rewards and checkpoints](evidence/oracle.json)
 
-For a local browser check on a machine with Chromium and Node installed, the following commands execute the generated solution and the same evaluator. Each output directory must be new.
+In a native Chromium run with the current recorder, all 12 reference solutions passed all 48 checkpoints. Both clean no-action controls scored zero for task success and checkpoint success. To reproduce a single case with Chromium and Node installed, use a new directory for each run.
 
 ```bash
-python scripts/native_trial.py ./tasks/note-q1-clean ./native-oracle
-python scripts/native_trial.py ./tasks/note-q1-clean ./native-nop --nop
+python src/stressweb/scripts/native_trial.py datasets/stressweb/note-q1-clean ./native-oracle
+python src/stressweb/scripts/native_trial.py datasets/stressweb/note-q1-clean ./native-nop --nop
 ```
 
 ## Usage: Create Task Directories
 
+For development, run these commands from `src/stressweb/`. The remaining examples use that directory and a custom output path.
+
 ```bash
 uv sync --frozen
+uv run pytest
 uv run stressweb --output-dir ./tasks --cache-dir ./inputs
 uv run stressweb --output-dir ./one --cache-dir ./inputs --task-ids note-q1-clean
 ```
 
-The generator supports `--limit`, `--task-ids`, `--overwrite` and `--split parity`. The default `note` split and the proposed `parity` split currently select the same 12 task IDs: parity covers this entire adapted subset. Both splits generate the adapted Note subset. Their scope is recorded in `src/stressweb/manifest.json`. The generator verifies all source assets against `sources.json` and reuses verified cached files.
+The generator supports a positive `--limit`, `--task-ids`, `--overwrite` and `--split parity`. The default `note` split and the proposed `parity` split currently select the same 12 task IDs: parity covers this entire adapted subset. Both splits generate the adapted Note subset. Their scope is recorded in `src/stressweb/manifest.json`. The generator verifies all source assets against `sources.json` and reuses verified cached files.
 
 ## Comparison with Original Benchmark (Parity)
 
-Formal parity is pending. The proposed comparison uses **DeepSeek V4.1 Flash**, as suggested in the PR review, with the same NoteWebsiteAgent prompt, screenshot history, browser observation/action protocol, 100-step budget and query evaluators on both sides. It covers Q1 and Q4 across all six adapted conditions. The plan is a paired Q1 sanity run on the six variants, then one full 12-task run on each side, followed by two more full runs on each side. A separate six-case Codex CLI check would exercise Q1 through the browser command. The provider's exact API model identifier and image support must be verified in the sanity check; the provider alias and Codex CLI version, model and budget remain to be finalized.
+Formal parity is pending. The proposed comparison uses **DeepSeek V4.1 Flash**, as suggested in the PR review, with the same NoteWebsiteAgent prompt, screenshot history, browser observation/action protocol, 100-step budget and query evaluators on both sides. It covers Q1 and Q4 across all six adapted conditions. The plan is a paired Q1 sanity run on the six variants, then one full 12-task run on each side, followed by two more full runs on each side. A separate six-case Codex CLI check would exercise Q1 through the browser command. The provider lists `deepseek-v4.1-flash`. Verify the snapshot and image support in the paired sanity run and record the Codex CLI version, model and budget for the separate check.
 
 The provisional budget is **$50 total**, covering the proposed 84 DeepSeek runs (12 sanity plus 72 formal), six Codex CLI runs and container use. Revise this estimate from sanity-run usage before scaling up. Formal scope and execution still require team confirmation. `parity_experiment.json` will be added with the measured results after the runs. The metadata keeps the completed parity count at zero.
 
@@ -66,7 +69,7 @@ harbor run -p "./tasks/$task" -a harbor_note:StressWebNoteAgent -m "$STRESSWEB_M
 
 | Agent | Model | Metric | Runs | Dataset Size | Original (mean ± SEM) | Harbor (mean ± SEM) |
 |---|---|---|---:|---:|---|---|
-| NoteWebsiteAgent (proposed) | DeepSeek V4.1 Flash (provider ID pending) | Overall success and checkpoint success | 0 | 12 proposed | Pending | Pending |
+| NoteWebsiteAgent (proposed) | `deepseek-v4.1-flash` | Overall success and checkpoint success | 0 | 12 proposed | Pending | Pending |
 
 ## Notes & Caveats
 
@@ -81,7 +84,7 @@ This initial adapter deliberately limits its scope to two Note workflows with im
 
 The site names and query counts follow the [pinned upstream scenario list](https://github.com/inclusionAI/AWorld-RL/blob/be52dbf33051c9b86e8e4d3c4e2394548906c75b/StressWeb/README.md#supported-test-scenarios). Any parity conclusion applies only to the adapted Note subset. Its 12 instances contain two distinct queries; repeated runs characterize stochastic variation within these workflows. The six website variants use the original controller's default filter and perturbation lists. Batch-specific overrides require author confirmation for formal parity.
 
-The browser has a 1920×1080 viewport. Its recorder saves browser-produced raw HTML, screenshots and executed actions. On a no-action trial it supplies the initial page as the final state. The clean initial page receives one of four upstream checkpoints on Q1 and zero of four on Q4. The binary reward requires every checkpoint. The Note application and browser keep their upstream stochastic behavior. Separate trials can exercise different disruptions.
+The browser has a 1920×1080 viewport. Its recorder saves browser-produced raw HTML, screenshots and executed actions. After the agent stops, a browser-side collection hook waits for any in-flight action, seals the capture and blocks further actions. The verifier rejects incomplete or unsealed evidence. Both runners use the same upstream evaluator. Zero actions and an immediate `FAIL` leave only the initial page and receive zero checkpoints on both queries. Q1 reports `No HTML file found` in these cases. Unexpected evaluator errors invalidate a run on either side. The binary reward requires every checkpoint. The Note application and browser keep their upstream stochastic behavior. Separate trials can exercise different disruptions.
 
 ## Installation / Prerequisites
 

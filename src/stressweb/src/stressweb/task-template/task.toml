@@ -10,12 +10,18 @@ keywords = ["web", "browser", "robustness"]
 category = "web-interaction"
 
 [agent]
+user = "agent"
 timeout_sec = 2400
 
 [verifier]
 timeout_sec = 120
 environment_mode = "separate"
 network_mode = "no-network"
+
+[[verifier.collect]]
+service = "browser"
+command = "python /opt/stressweb/collect.py"
+timeout_sec = 140
 
 [verifier.environment]
 build_timeout_sec = 600

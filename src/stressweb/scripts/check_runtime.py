@@ -29,7 +29,7 @@ def must_reject(call):
 async def check(task):
     sys.path[:0] = [str(task/"environment/browser"), str(task/"tests")]
     from action_input import validate_action
-    from score import verified_capture
+    from score import evaluate_result, verified_capture
     from service import Session
 
     url = "http://localhost:3000"
@@ -58,9 +58,14 @@ async def check(task):
             await session.record(None, None)
             for kind in actions:
                 await session.call("/act", {"action_type":kind,"parameters":{}})
+            must_reject(lambda: verified_capture(folder))
+            await session.call("/seal", None)
             summary = verified_capture(folder)
             assert summary["steps"] == len(actions)
-            assert bool(list(folder.glob("final_*_raw.html"))) == (not actions or actions[-1] == "DONE")
+            assert bool(list(folder.glob("final_*_raw.html"))) == bool(actions and actions[-1] == "DONE")
+            if not actions or actions == ["FAIL"]:
+                measured = evaluate_result(folder, summary)
+                assert not measured["overall_success"] and measured["success_rate"] == 0
             snapshot = next(folder.glob("initial_*_raw.html"))
             saved = snapshot.read_bytes()
             snapshot.write_bytes(saved[:-3])
@@ -130,7 +135,7 @@ async def check_failed_steps(task, Session, verified_capture, obs):
             await asyncio.to_thread(server.shutdown)
             server.server_close()
             thread.join()
-        assert verified_capture(Path(temp))["steps"] == 2
+        assert session.steps == 2
         rows = [json.loads(line) for line in (Path(temp)/"traj.jsonl").read_text().splitlines()]
         assert rows[1]["result"]["success"] is False and rows[2]["result"]["success"] is True
         session.controller.execute_action.assert_awaited_once_with(valid)
@@ -139,12 +144,12 @@ async def check_failed_steps(task, Session, verified_capture, obs):
             result = await session.call("/act", action)
             assert result["success"] is False
         session.controller.execute_action.assert_awaited_once_with(valid)
-        assert verified_capture(Path(temp))["steps"] == 4
+        assert session.steps == 4
         # Rejected terminal actions must not fabricate DONE/FAIL snapshots.
         rejected_done = await session.call("/act", {"action_type":"DONE", "parameters":{"extra":1}})
         assert rejected_done["success"] is False and not session.finished
-        assert verified_capture(Path(temp))["reason"] == "active"
         await session.call("/act", {"action_type":"DONE", "parameters":{}})
+        await session.call("/seal", None)
         assert verified_capture(Path(temp))["reason"] == "done"
         # The original evaluator remains the source of both reward values.
         from evaluator import Evaluator
@@ -177,7 +182,8 @@ async def check_failed_steps(task, Session, verified_capture, obs):
         async def get_next_action(self, observation, query):
             if self.current_step == 1:
                 assert self.action_history[-1]["result"]["success"] is False
-            return [invalid, valid, {"action_type":"DONE", "parameters":{}}][self.current_step]
+            return [invalid, {"action_type":""}, {"action_type":None}, {"action_type":[]},
+                    valid, {"action_type":"DONE", "parameters":{}}][self.current_step]
 
     with tempfile.TemporaryDirectory() as temp:
         session = Session("fixture", Path(temp)/"evidence", 3000, 5100)
@@ -194,7 +200,9 @@ async def check_failed_steps(task, Session, verified_capture, obs):
         agent = SimpleNamespace(policy_class=Policy, model_name="offline-fixture", logs_dir=Path(temp),
                                 observe=AsyncMock(return_value=obs))
         await module.StressWebNoteAgent.run(agent, "fixture", SimpleNamespace(exec=execute), SimpleNamespace())
-        assert verified_capture(session.directory)["steps"] == 3
+        await session.call("/seal", None)
+        assert verified_capture(session.directory)["steps"] == 6
+        assert session.controller.execute_action.await_count == 2
         assert verified_capture(session.directory)["reason"] == "done"
 
 

@@ -17,6 +17,9 @@ async def run(args):
     from environment_manager import EnvironmentManager
     from playwright_controller import PlaywrightController
 
+    # The model credential belongs to the host policy only. Keep it out of
+    # npm, the website and the browser processes that inherit our environment.
+    model_key = os.environ.pop("STRESSWEB_MODEL_API_KEY", None)
     task = args.task.resolve()
     query = json.loads((task / "environment/browser/query.json").read_text())["query"]
     output = args.output.resolve()
@@ -38,6 +41,8 @@ async def run(args):
     try:
         url, _, _ = await manager.start()
         await controller.initialize()
+        if model_key is not None:
+            os.environ["STRESSWEB_MODEL_API_KEY"] = model_key
         result_dir = output / "original"
         agent = policy_class(controller, model=os.environ["STRESSWEB_MODEL"], max_steps=100,
                              use_dom=True, result_dir=str(result_dir))
@@ -46,11 +51,10 @@ async def run(args):
         (result_dir/"result.json").write_text(json.dumps(result, indent=2))
         if result.get("message", "").startswith("API call failed:"):
             raise RuntimeError("Model API failed; see the upstream run output")
-        evaluator = subprocess.run([sys.executable, str(task/"tests/evaluator.py"), str(result_dir)],
-                                   text=True, capture_output=True)
-        if evaluator.returncode not in (0, 1):
-            raise RuntimeError(f"Upstream evaluator failed: {evaluator.stderr}")
-        measured = json.loads(evaluator.stdout)
+        # Use the same unchanged upstream evaluator and error policy on both sides.
+        sys.path.insert(0, str(task / "tests"))
+        from score import evaluate_result
+        measured = evaluate_result(result_dir, result)
         (output/"checkpoints.json").write_text(json.dumps(measured, indent=2) + "\n")
     finally:
         await controller.close()

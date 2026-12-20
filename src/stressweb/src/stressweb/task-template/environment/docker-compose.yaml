@@ -1,9 +1,11 @@
 services:
   main:
+    networks: [default, note]
     depends_on:
       browser:
         condition: service_healthy
   browser:
+    networks: [note]
     build:
       context: ./browser
     init: true
@@ -13,3 +15,7 @@ services:
       interval: 5s
       timeout: 4s
       retries: 30
+
+networks:
+  note:
+    internal: true

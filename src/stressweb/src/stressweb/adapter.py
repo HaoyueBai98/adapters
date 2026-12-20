@@ -34,8 +34,8 @@ class StressWebAdapter:
         if unknown or len(set(self.task_ids)) != len(self.task_ids):
             raise ValueError(f"Unknown or duplicate task IDs for split {split}: {self.task_ids}")
         if limit is not None:
-            if limit < 0:
-                raise ValueError("--limit must be nonnegative")
+            if limit < 1:
+                raise ValueError("--limit must be positive")
             self.task_ids = self.task_ids[:limit]
         self.overwrite = overwrite
 

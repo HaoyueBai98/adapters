@@ -76,6 +76,9 @@ def main():
                 with (out/"oracle.log").open("w") as oracle_log:
                     subprocess.run(["bash", str(task/"solution/solve.sh")], env=env, stdout=oracle_log,
                                    stderr=subprocess.STDOUT, check=True, timeout=1800)
+            sys.path.insert(0, str(browser))
+            from collect import seal
+            seal(base)
             subprocess.run([sys.executable, str(task/"tests/score.py"), str(out/"evidence"),
                             str(out/"verifier")],check=True)
             print((out/"verifier/checkpoints.json").read_text())

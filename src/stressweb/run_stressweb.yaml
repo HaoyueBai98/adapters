@@ -9,4 +9,4 @@ environment:
 agents:
   - name: oracle
 datasets:
-  - path: ./tasks
+  - path: datasets/stressweb
