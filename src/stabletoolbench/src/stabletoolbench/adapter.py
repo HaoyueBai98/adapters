@@ -133,7 +133,7 @@ def allowed_tools(query, documents, reference_functions):
 def make_task(task_dir, repo, tools_root, archive, query, runtime, tool_eval, license_text):
     qid = query["query_id"]
     name = f"g1-instruction-{qid}"
-    shutil.copytree(TEMPLATE, task_dir)
+    shutil.copytree(TEMPLATE, task_dir, ignore=shutil.ignore_patterns("__pycache__", "*.py[co]"))
     broker = task_dir / "environment" / "broker"
     tests = task_dir / "tests"
     answer = reference_answer(repo, archive, query)
