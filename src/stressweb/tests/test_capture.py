@@ -119,3 +119,12 @@ def test_invalid_kinds_are_counted_failures(runtime, kind):
     step = json.loads((session.directory / "traj.jsonl").read_text().splitlines()[-1])
     assert step["action"]["action_type"] == kind
     assert step["result"]["success"] is False
+
+
+def test_verifier_is_offline_from_startup():
+    import tomllib
+
+    verifier = tomllib.loads((TEMPLATE / "task.toml").read_text())["verifier"]
+    assert verifier["environment_mode"] == "separate"
+    assert verifier["environment"]["network_mode"] == "no-network"
+    assert verifier["network_mode"] == verifier["environment"]["network_mode"]
