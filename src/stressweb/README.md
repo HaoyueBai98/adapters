@@ -28,9 +28,9 @@ harbor run -c src/stressweb/run_stressweb.yaml
 harbor run -p datasets/stressweb/note-q1-clean -a nop -e docker
 ```
 
-On Harbor 0.26.0 with Daytona, the reference solutions at `8219259` passed all 12 tasks and all 48 upstream checkpoints. The two clean no-action controls scored zero on both metrics (0/2 tasks and 0/8 checkpoints). [Harbor summary screenshot](evidence/oracle.png) · [Per-task Harbor rewards and checkpoints](evidence/oracle.json)
+On Harbor 0.26.0 with Daytona, the reference solutions on [the tested adapter revision](https://github.com/HaoyueBai98/adapters/tree/38b9b5bf13275b7297e39aed11e360fa518d1019/src/stressweb) passed all 12 tasks and all 48 upstream checkpoints. The two clean no-action controls scored zero on both metrics (0/2 tasks and 0/8 checkpoints). [Harbor summary screenshot](evidence/oracle.png) · [Per-task Harbor rewards and checkpoints](evidence/oracle.json)
 
-In a native Chromium run with the current recorder, all 12 reference solutions passed all 48 checkpoints. Both clean no-action controls scored zero for task success and checkpoint success. To reproduce a single case with Chromium and Node installed, use a new directory for each run.
+To reproduce a single native case with Chromium and Node installed, use a new directory for each run.
 
 ```bash
 python src/stressweb/scripts/native_trial.py datasets/stressweb/note-q1-clean ./native-oracle
@@ -48,32 +48,60 @@ uv run stressweb --output-dir ./tasks --cache-dir ./inputs
 uv run stressweb --output-dir ./one --cache-dir ./inputs --task-ids note-q1-clean
 ```
 
-The generator supports a positive `--limit`, `--task-ids`, `--overwrite` and `--split parity`. The default `note` split and the proposed `parity` split currently select the same 12 task IDs: parity covers this entire adapted subset. Both splits generate the adapted Note subset. Their scope is recorded in `src/stressweb/manifest.json`. The generator verifies all source assets against `sources.json` and reuses verified cached files.
+The generator supports a positive `--limit`, `--task-ids`, `--overwrite` and `--split parity`. The default `note` split and the `parity` split select the same 12 Note task IDs. Their scope is recorded in `src/stressweb/manifest.json`. The generator verifies all source assets against `sources.json` and reuses verified cached files.
 
 ## Comparison with Original Benchmark (Parity)
 
-Formal parity is pending. The proposed comparison uses **DeepSeek V4.1 Flash**, as suggested in the PR review, with the same NoteWebsiteAgent prompt, screenshot history, browser observation/action protocol, 100-step budget and query evaluators on both sides. It covers Q1 and Q4 across all six adapted conditions. The plan is a paired Q1 sanity run on the six variants, then one full 12-task run on each side, followed by two more full runs on each side. A separate six-case Codex CLI check would exercise Q1 through the browser command. The provider lists `deepseek-v4.1-flash`. Verify the snapshot and image support in the paired sanity run and record the Codex CLI version, model and budget for the separate check.
+Three runs per side covered all 12 adapted Note tasks, two queries across six variants. Each run scored 12 tasks and 48 checkpoints. Both drivers requested the same provider alias, `deepseek-v4.1-flash`.
 
-The provisional budget is **$50 total**, covering the proposed 84 DeepSeek runs (12 sanity plus 72 formal), six Codex CLI runs and container use. Revise this estimate from sanity-run usage before scaling up. Formal scope and execution still require team confirmation. `parity_experiment.json` will be added with the measured results after the runs. The metadata keeps the completed parity count at zero.
+Harbor 0.26.0 on Daytona used `stressweb-note@be52dbf` with the upstream NoteWebsiteAgent policy. Both sides used the same prompt template, screenshot history and Playwright actions with a 1920×1080 viewport, a 100-action limit and up to 16,384 response tokens per call. Both browsers collect DOM observations. The pinned policy sends page metadata, actions and images to the model and omits the DOM text. Sampling used provider defaults. Scores are fractions with sample SEM over three runs.
 
-A driver for each side is provided in `scripts/parity/`. Point `STRESSWEB_UPSTREAM` to the pinned checkout's `StressWeb` directory. Use the same `STRESSWEB_MODEL`, `STRESSWEB_MODEL_BASE_URL` (OpenAI-compatible API base) and `STRESSWEB_MODEL_API_KEY` in the host environment on both sides. The client implements the upstream `test_api.call_openai` interface and sends the original multimodal messages with a 16,384-token response budget. Both drivers load the same hash-verified agent source with literal braces escaped in two JSON examples.
-
-After model and scope confirmation, the following runs one paired task. Repeat it with a new output directory for each trial and each ID in the approved plan. The original driver launches the published EnvironmentManager and NoteWebsiteAgent. The Harbor agent invokes the same model policy and response parser, downloads observations through the browser command, and dispatches the parsed actions to the trusted controller. Its screenshot and DOM arrive via separate browser commands. The original runner obtains them in one observation call. Verify the approved model and observation timing in the first paired sanity run.
-
-```bash
-export PYTHONPATH="$PWD/scripts/parity${PYTHONPATH:+:$PYTHONPATH}"
-task=note-q1-clean
-python scripts/parity/original.py "./tasks/$task" "./original-r1/$task"
-harbor run -p "./tasks/$task" -a harbor_note:StressWebNoteAgent -m "$STRESSWEB_MODEL"
-```
+The score ranges overlap on both metrics. Harbor succeeded on 28 of 36 trials and the original on 22 of 36. The largest differences occurred on `failed` and `semanticS`, with three more Harbor successes apiece. Each variant has only two queries, so the results cannot isolate the effect of the environment from variation in the agent and website. A paired six-task Q1 sanity run preceded the full runs and is excluded from both means.
 
 | Agent | Model | Metric | Runs | Dataset Size | Original (mean ± SEM) | Harbor (mean ± SEM) |
 |---|---|---|---:|---:|---|---|
-| NoteWebsiteAgent (proposed) | `deepseek-v4.1-flash` | Overall success and checkpoint success | 0 | 12 proposed | Pending | Pending |
+| stressweb-note@be52dbf | `deepseek-v4.1-flash` | overall_success | 3 | 12 (100%) | 0.611111 ± 0.073493 | 0.777778 ± 0.100154 |
+| stressweb-note@be52dbf | `deepseek-v4.1-flash` | checkpoint_pass_rate | 3 | 12 (100%) | 0.854167 ± 0.024056 | 0.909722 ± 0.038665 |
+
+Each variant contributes two tasks per run. Counts below pool the three full runs.
+
+| Variant | Original tasks | Harbor tasks | Original checkpoints | Harbor checkpoints |
+|---|---:|---:|---:|---:|
+| clean | 6/6 | 5/6 | 24/24 | 22/24 |
+| chaos | 5/6 | 5/6 | 23/24 | 23/24 |
+| failed | 2/6 | 5/6 | 17/24 | 22/24 |
+| perturbed | 6/6 | 5/6 | 24/24 | 23/24 |
+| semanticE | 3/6 | 5/6 | 20/24 | 21/24 |
+| semanticS | 0/6 | 3/6 | 15/24 | 20/24 |
+
+[Upstream](https://github.com/inclusionAI/AWorld-RL/tree/be52dbf33051c9b86e8e4d3c4e2394548906c75b/StressWeb) · [Drivers](https://github.com/HaoyueBai98/adapters/tree/38b9b5bf13275b7297e39aed11e360fa518d1019/src/stressweb/scripts/parity) · [Adapter PR](https://github.com/harbor-index/adapters/pull/30) · [Run scores](parity_experiment.json) · [Per-task checkpoints](evidence/parity.json)
+
+[Dataset PR](https://github.com/harbor-framework/harbor-datasets/pull/400) · [Hugging Face experiment PR](https://huggingface.co/datasets/harborframework/parity-experiments/discussions/395) · [Archived results](https://github.com/HaoyueBai98/harbor-datasets/tree/c6aa0d2914993254be78087968fddbd7c854d385/adapters/stressweb)
+
+The shared Hugging Face repository reached its file limit. The experiment PR links to a public archive with checksums.
+
+To reproduce a pair, work from `src/stressweb/` in an environment with Harbor and the packages listed below. Set `STRESSWEB_UPSTREAM` to the pinned checkout’s `StressWeb` directory and supply the same `STRESSWEB_MODEL_BASE_URL` and `STRESSWEB_MODEL_API_KEY` to both host drivers. Use a new output directory for each run. Repeat the pair for each ID in `src/stressweb/manifest.json`.
+
+```bash
+uv run stressweb --split parity --output-dir ./tasks
+export STRESSWEB_MODEL=deepseek-v4.1-flash
+export PYTHONPATH="$PWD/scripts/parity${PYTHONPATH:+:$PYTHONPATH}"
+task=note-q1-clean
+python scripts/parity/original.py "./tasks/$task" "./original-r1/$task"
+harbor run -e daytona -p "./tasks/$task" -a harbor_note:StressWebNoteAgent -m "$STRESSWEB_MODEL" -k 1 -r 0 --override-cpus 1 --override-memory-mb 2048 --override-storage-mb 6144 --agent-timeout-multiplier 4 --environment-build-timeout-multiplier 3
+```
+
+Both drivers load the same hash-verified NoteWebsiteAgent policy with literal braces escaped in two JSON examples. The original driver uses EnvironmentManager and receives the screenshot and DOM together. Harbor retrieves them in separate browser commands and sends the parsed action to the browser service.
+
+The native host used Liberation Sans for the browser’s default sans-serif font. Both drivers serve the clean site’s pinned Font Awesome assets locally, restrict browser requests to the site and its API, and use the same six variants. We excluded a pilot with different toolbar icons and restarted at the six-case sanity stage. Both sides passed the same 23 of 24 checkpoints and five of six tasks in that check.
+
+**Retry policy.** The 100-action limit stayed fixed. Agent or provider timeouts invalidate the attempt. We repeated only the affected Harbor cases, Q1 semanticE in run 1 and Q4 semanticS in run 3. Q4 required two retries with a 360-second HTTP read timeout in `scripts/parity/test_api.py` in place of the default 120 seconds. The [per-task record](evidence/parity.json) lists the excluded attempts, partial scores and time limits. The browser service validates action arguments and collects screenshots and page metadata separately. The original controller records them together. Both environments can encounter stochastic interface changes.
+
+**Supplementary CLI check.** [Codex CLI 0.118.0](evidence/cli.json) completed six Q1 trials on Harbor with `gpt-5.4-mini`, low reasoning effort and web search disabled. It passed 2/6 tasks and 16/24 checkpoints. We allowed 48 responses per trial and up to 2,048 output tokens per response. This check used a separate image with Codex and a scoped inference relay. It covers Harbor only and is excluded from all paired scores.
 
 ## Notes & Caveats
 
-This initial adapter deliberately limits its scope to two Note workflows with implemented browser-only reference solutions: the first document-creation query (Q1) and first in-workspace folder-creation query (Q4). Each is paired with all six published Note website variants: `clean`, `chaos`, `failed`, `perturbed`, `semanticE` and `semanticS`. Each task uses its own variant's backend fixture, frontend entry point and npm lockfiles. This yields 12 of the full release's 1,043 query-condition instances. The exclusions below account for all remaining instances; selection was made before model parity runs.
+This initial adapter deliberately limits its scope to two Note workflows with implemented browser-only reference solutions: the first document-creation query (Q1) and first in-workspace folder-creation query (Q4). Each is paired with all six published Note website variants: `clean`, `chaos`, `failed`, `perturbed`, `semanticE` and `semanticS`. Each task uses its own variant's backend fixture, frontend entry point and npm lockfiles. This yields 12 of the full release's 1,043 query-condition instances. The exclusions below account for all remaining instances. We chose the scope before the model runs.
 
 | Excluded scope | Instances | Reason |
 |---|---:|---|
@@ -82,7 +110,7 @@ This initial adapter deliberately limits its scope to two Note workflows with im
 | Note Q1 and Q4 under `dom` | 2 | This condition depends on a runtime perturbation selection missing from the released batch runner; the other six conditions use published website variants. |
 | All queries and conditions for `calendar`, `ecom`, `email`, `file`, `food`, `management`, `network`, `reservation` and `transportation` | 938 | Each of these nine sites is outside the initial Note-only scope. Their environments, reference solutions and evaluator integration have not been adapted or validated here. |
 
-The site names and query counts follow the [pinned upstream scenario list](https://github.com/inclusionAI/AWorld-RL/blob/be52dbf33051c9b86e8e4d3c4e2394548906c75b/StressWeb/README.md#supported-test-scenarios). Any parity conclusion applies only to the adapted Note subset. Its 12 instances contain two distinct queries; repeated runs characterize stochastic variation within these workflows. The six website variants use the original controller's default filter and perturbation lists. Batch-specific overrides require author confirmation for formal parity.
+The site names and query counts follow the [pinned upstream scenario list](https://github.com/inclusionAI/AWorld-RL/blob/be52dbf33051c9b86e8e4d3c4e2394548906c75b/StressWeb/README.md#supported-test-scenarios). Any parity conclusion applies only to the adapted Note subset. Its 12 instances contain two distinct queries. Repeated runs characterize stochastic variation within these workflows. The six website variants use the original controller's default filter and perturbation lists.
 
 The browser has a 1920×1080 viewport. Its recorder saves browser-produced raw HTML, screenshots and executed actions. After the agent stops, a browser-side collection hook waits for any in-flight action, seals the capture and blocks further actions. The verifier rejects incomplete or unsealed evidence. Both runners use the same upstream evaluator. Zero actions and an immediate `FAIL` leave only the initial page and receive zero checkpoints on both queries. Q1 reports `No HTML file found` in these cases. Unexpected evaluator errors invalidate a run on either side. The binary reward requires every checkpoint. The Note application and browser keep their upstream stochastic behavior. Separate trials can exercise different disruptions.
 
