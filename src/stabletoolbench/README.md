@@ -70,15 +70,30 @@ The first generator command produces all five tasks using public inputs. It fetc
 
 ## Comparison with Original Benchmark (Parity)
 
-Formal parity is pending team confirmation. The proposed comparison uses SoPR alone. SoWR and FAC are outside the current evaluation scope.
+The two run-score ranges overlap. Both environments used the same five release IDs, with the fifth measured in a separate paired batch. Each score is the mean SoPR across those five queries. The table excludes sanity and CLI checks.
 
-| Agent | Model | Metric | Number of Runs | Dataset Size | Original Performance | Harbor Performance |
-|---|---|---|---:|---|---|---|
-| Pending team confirmation | Pending | SoPR | 0 | 5 proposed | — | — |
+| Agent | Model | Metric | Runs | Dataset Size | Original (mean ± SEM) | Harbor (mean ± SEM) |
+|---|---|---|---:|---|---:|---:|
+| `stabletoolbench-cot@aa4ed9f` | `deepseek-v4.1-flash` | SoPR | 3 | 5/5 adapted queries (5/163 in the split) | 0.844444 ± 0.044444 | 0.933333 ± 0.038490 |
 
-Both sides use DeepSeek V4.1 Flash (`deepseek-v4.1-flash`) as the agent and Claude Sonnet 4.6 (`claude-sonnet-4-6`) as the Judge. The project endpoint could not serve the proposed GPT-4.1 Judge. The alternative supports the upstream evaluator’s forced function calls. The five paired sanity checks precede three full runs per side. The separate Codex CLI check is excluded from paired scores.
+| Query | Original 1 | Original 2 | Original 3 | Harbor 1 | Harbor 2 | Harbor 3 |
+|---|---:|---:|---:|---:|---:|---:|
+| 608 | 0.6667 | 0.0000 | 0.0000 | 0.3333 | 0.6667 | 1.0000 |
+| 1073 | 1.0000 | 1.0000 | 1.0000 | 1.0000 | 1.0000 | 1.0000 |
+| 23982 | 1.0000 | 1.0000 | 1.0000 | 1.0000 | 1.0000 | 1.0000 |
+| 79620 | 1.0000 | 1.0000 | 1.0000 | 1.0000 | 1.0000 | 1.0000 |
+| 88193 | 1.0000 | 1.0000 | 1.0000 | 1.0000 | 1.0000 | 1.0000 |
+| Mean | 0.933333 | 0.800000 | 0.800000 | 0.866667 | 0.933333 | 1.000000 |
 
-Both entry points now execute the unchanged `single_chain`, tree and prompt definitions read from upstream commit `aa4ed9f`. The original entry point calls its native `rapidapi_wrapper`; the Harbor custom agent sends each complete assistant turn through `stb-tool turn`. The trusted broker executes and records the calls and observations. The same small OpenAI-compatible client is used on both sides because upstream `ChatGPTFunction` rejects model names not starting with `gpt`. Its settings are temperature 0, 1,024 output tokens, zero frequency/presence penalties, thinking disabled and no automatic retries. The prompts, function schemas and 1,024-character observation truncation are unchanged.
+[Original benchmark](https://github.com/THUNLP-MT/StableToolBench/tree/aa4ed9f4737ad98bd706663f01d63623c3427812) · [Parity implementation](https://github.com/HaoyueBai98/adapters/tree/e6eda565b3c05663a1de6be4df8e02ae15af72ea/src/stabletoolbench) · [Adapter PR](https://github.com/harbor-index/adapters/pull/31) · [Per-query scores and labels](evidence/parity.json) · [Original five-query plan and scores](evidence/parity-original-plan.json) · [Separately paired query 88193](evidence/parity-backfill.json) · Dataset PR pending · Hugging Face parity PR pending
+
+The original five-query comparison produced mean SoPR ± sample SEM of 0.644444 ± 0.044444 upstream and 0.733333 ± 0.038490 in Harbor. The revised scores reflect the change in task composition.
+
+Each environment requested `deepseek-v4.1-flash`. The endpoint returned `deepseek-v4-1-flash-261214` in a compatibility check. Both sides used the same `claude-sonnet-4-6` Judge because GPT-4.1 was unavailable on the project endpoint. The evaluator and three-vote scoring rule were unchanged. The Harbor runs used Daytona, with the pinned agent and broker base images fetched through a registry mirror.
+
+In a separate Harbor check, Codex CLI 0.118.0 with `gpt-5.4-mini` averaged **0.933333 SoPR** on the release tasks. It used 27 model responses in total, with a maximum of 12 per query and 2,048 output tokens per response. Reasoning effort was low and web search was disabled. [CLI results for both task sets](evidence/cli.json) · [Task 1073 commands, tool observations and submitted answer](evidence/cli-1073.json)
+
+Both entry points execute the unchanged `single_chain`, tree and prompt definitions read from upstream commit `aa4ed9f`. The original entry point calls its native `rapidapi_wrapper`; the Harbor custom agent sends each complete assistant turn through `stb-tool turn`. The trusted broker executes and records the calls and observations. The same small OpenAI-compatible client is used on both sides because upstream `ChatGPTFunction` rejects model names not starting with `gpt`. Its settings are temperature 0, 1,024 output tokens, zero frequency/presence penalties, thinking disabled and no automatic retries. The prompts, function schemas and 1,024-character observation truncation are unchanged.
 
 **The depth limit counts upstream chain nodes.** The root has depth 0; non-null assistant content (including an empty string) adds one Thought node; each tool call adds Action and Action Input nodes. All calls in a returned batch execute before the depth check. A nonterminal node at depth >=50 is pruned; a terminal node can finish beyond that threshold. The driver delegates those decisions to pinned upstream code. Ordinary CLI calls still close immediately after `Finish`; a paired-driver turn completes its current batch first. Its collected transcript also matches upstream's last training prefix, including its omission of final-batch tool replies.
 
@@ -110,7 +125,7 @@ STB_UPSTREAM_DIR=/path/to/StableToolBench \
   .parity-venv/bin/python -m unittest discover -s tests -p test_parity_agent.py -v
 ```
 
-The Supabase bound avoids an incompatible 3.0 prerelease in the Harbor CLI dependency chain. Record the resolved environment before formal runs. Set `STB_UPSTREAM_DIR`, `STB_AGENT_MODEL`, `STB_AGENT_BASE_URL`, `STB_AGENT_KEY`, `STB_MIRROR_URL` and the three Judge variables described above. The model key stays on the controller. Both sides must reach the same fixed simulator/weights/tool definitions. Regenerate task directories to include the new broker turn endpoint before using this driver.
+The Supabase bound avoids an incompatible 3.0 prerelease in the Harbor CLI dependency chain. Record the resolved environment before running. Set `STB_UPSTREAM_DIR`, `STB_AGENT_MODEL`, `STB_AGENT_BASE_URL`, `STB_AGENT_KEY`, `STB_MIRROR_URL` and the three Judge variables described above. The model key stays on the controller. Both sides must reach the same fixed simulator/weights/tool definitions. Regenerate task directories to include the new broker turn endpoint before using this driver.
 
 One original-side trial and one Harbor-side trial can then be launched as follows (these commands **call the configured models**):
 
