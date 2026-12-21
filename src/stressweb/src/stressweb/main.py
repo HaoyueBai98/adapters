@@ -1,7 +1,9 @@
 import argparse
 import os
 from pathlib import Path
+
 from .adapter import StressWebAdapter
+
 
 def main():
     parser = argparse.ArgumentParser(description="Generate pinned StressWeb Note tasks.")

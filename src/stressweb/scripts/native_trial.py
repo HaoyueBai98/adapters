@@ -5,14 +5,15 @@ import ctypes
 import filecmp
 import json
 import os
-from pathlib import Path
 import shutil
 import signal
 import socket
 import subprocess
 import sys
 import time
+from pathlib import Path
 from urllib.request import urlopen
+
 
 def unused_ports(n):
     sockets = [socket.socket() for _ in range(n)]

@@ -2,7 +2,6 @@
 import asyncio
 import importlib.util
 import json
-from pathlib import Path
 import sys
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
@@ -36,6 +35,8 @@ def runtime(tmp_path):
     session.observation = AsyncMock(return_value={
         "page_info": {"url": session.frontend},
         "raw_dom": "<html></html>",
+        "dom": "initial DOM",
+        "timestamp": 1.0,
         "screenshot": "iVBORw0KGgpJRU5ErkJggg==",
     })
     asyncio.run(session.record(None, None))
@@ -141,3 +142,71 @@ def test_browser_action_deadline_covers_upstream_retries():
             assert response["success"] is False
             assert send.call_args.kwargs["timeout"] > 4 * 30 + 3 * 3 + 1
             send.assert_called_once()
+
+
+@pytest.mark.parametrize("kind", ["DONE", "FAIL"])
+def test_terminal_actions_stop_before_controller_validation(runtime, kind):
+    session, score = runtime
+    session.controller.execute_action = AsyncMock()
+    action = {"action_type": kind, "parameters": {"answer": "end", "unexpected": 1}}
+
+    async def run():
+        result = await session.call("/act", action)
+        assert result == {"success": True, "message": kind}
+        with pytest.raises(ValueError, match="Session is complete"):
+            await session.call("/act", {"action_type": "RELOAD"})
+        with pytest.raises(ValueError, match="No active"):
+            await session.call("/snapshot/refresh", None)
+        await session.call("/seal", None)
+
+    asyncio.run(run())
+    session.controller.execute_action.assert_not_awaited()
+    summary = score.verified_capture(session.directory)
+    assert summary["reason"] == kind.lower()
+    assert summary["success"] == (kind == "DONE")
+    assert summary["steps"] == 1
+    assert bool(list(session.directory.glob("final_*_raw.html"))) == (kind == "DONE")
+    assert not list(session.directory.glob("step_*"))
+
+
+def test_snapshot_precedes_transport_and_retries_do_not_touch_evidence(runtime):
+    session, score = runtime
+    session.controller.execute_action = AsyncMock(return_value={"success": True})
+
+    def frame(n):
+        return {
+            **session.observation.return_value,
+            "page_info": {"url": f"{session.frontend}/page{n}"},
+            "raw_dom": f"<html>evidence {n}</html>",
+            "dom": f"DOM {n}",
+            "timestamp": float(n),
+        }
+
+    async def run():
+        assert session.observation.await_count == 2
+        assert (await session.call("/snapshot", None))["steps"] == 0
+        assert session.observation.await_count == 2
+        session.observation.side_effect = [frame(2), frame(3), frame(4)]
+        await session.call("/act", {"action_type": "RELOAD"})
+        assert session.observation.await_count == 4
+        step = next(session.directory.glob("step_1_*_raw.html"))
+        assert step.read_text() == frame(2)["raw_dom"]
+        cached = await session.call("/snapshot", None)
+        assert cached == {
+            "page_info": frame(3)["page_info"], "dom": "DOM 3",
+            "screenshot": frame(3)["screenshot"], "timestamp": 3.0, "steps": 1,
+        }
+        assert await session.call("/snapshot", None) == cached
+        assert session.observation.await_count == 4
+        before = dict(session.hashes)
+        retry = await session.call("/snapshot/refresh", None)
+        assert retry["timestamp"] == 4.0 and retry["dom"] == "DOM 4"
+        assert retry["steps"] == 1 and "raw_dom" not in retry
+        assert session.observation.await_count == 5
+        assert session.hashes == before
+        await session.call("/seal", None)
+        with pytest.raises(ValueError, match="No active"):
+            await session.call("/snapshot", None)
+
+    asyncio.run(run())
+    assert score.verified_capture(session.directory)["steps"] == 1

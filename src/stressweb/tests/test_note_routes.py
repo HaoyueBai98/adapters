@@ -1,6 +1,5 @@
 """Offline checks for matching, isolated rendering in each Note browser."""
 import asyncio
-from pathlib import Path
 import sys
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch

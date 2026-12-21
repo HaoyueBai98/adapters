@@ -1,17 +1,17 @@
 """Regression checks for action input and capture integrity in a generated task."""
 import asyncio
 import base64
-import io
 import importlib.util
+import io
 import json
 import os
-from pathlib import Path
 import shlex
 import subprocess
 import sys
 import tempfile
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
@@ -34,12 +34,12 @@ async def check(task):
 
     url = "http://localhost:3000"
     for amount in ("12", True, 2.5, None, {}):
-        must_reject(lambda: validate_action({"action_type":"SCROLL",
+        must_reject(lambda amount=amount: validate_action({"action_type":"SCROLL",
                       "parameters":{"direction":"down", "amount":amount}}, url))
     for x in ("12", True, float("inf"), float("nan"), {}):
-        must_reject(lambda: validate_action({"action_type":"CLICK","parameters":{"x":x,"y":10}}, url))
+        must_reject(lambda x=x: validate_action({"action_type":"CLICK","parameters":{"x":x,"y":10}}, url))
     for selector in ("unknown=button", "css=button >> unknown=label"):
-        must_reject(lambda: validate_action({"action_type":"CLICK","parameters":{"selector":selector}}, url))
+        must_reject(lambda selector=selector: validate_action({"action_type":"CLICK","parameters":{"selector":selector}}, url))
     for selector in ("css=button", "text=Open", "button:has-text('Open') >> nth=-1", "input[name='tag']"):
         validate_action({"action_type":"CLICK","parameters":{"selector":selector}}, url)
     validate_action({"action_type":"SCROLL","parameters":{"direction":"down","amount":30}}, url)
@@ -58,7 +58,7 @@ async def check(task):
             await session.record(None, None)
             for kind in actions:
                 await session.call("/act", {"action_type":kind,"parameters":{}})
-            must_reject(lambda: verified_capture(folder))
+            must_reject(lambda folder=folder: verified_capture(folder))
             await session.call("/seal", None)
             summary = verified_capture(folder)
             assert summary["steps"] == len(actions)
@@ -69,11 +69,11 @@ async def check(task):
             snapshot = next(folder.glob("initial_*_raw.html"))
             saved = snapshot.read_bytes()
             snapshot.write_bytes(saved[:-3])
-            must_reject(lambda: verified_capture(folder))
+            must_reject(lambda folder=folder: verified_capture(folder))
             snapshot.write_bytes(saved)
             traj = folder/"traj.jsonl"
             traj.unlink()
-            must_reject(lambda: verified_capture(folder))
+            must_reject(lambda folder=folder: verified_capture(folder))
     with tempfile.TemporaryDirectory() as temp:
         session = Session("fixture", Path(temp), 3000, 5100)
         session.observation = AsyncMock(return_value=obs)
@@ -145,17 +145,16 @@ async def check_failed_steps(task, Session, verified_capture, obs):
             assert result["success"] is False
         session.controller.execute_action.assert_awaited_once_with(valid)
         assert session.steps == 4
-        # Rejected terminal actions must not fabricate DONE/FAIL snapshots.
-        rejected_done = await session.call("/act", {"action_type":"DONE", "parameters":{"extra":1}})
-        assert rejected_done["success"] is False and not session.finished
-        await session.call("/act", {"action_type":"DONE", "parameters":{}})
+        # Upstream ends the trial even when the policy adds terminal metadata.
+        done = await session.call("/act", {"action_type":"DONE", "parameters":{"extra":1}})
+        assert done["success"] and session.finished
         await session.call("/seal", None)
         assert verified_capture(Path(temp))["reason"] == "done"
         # The original evaluator remains the source of both reward values.
         from evaluator import Evaluator
         expected = Evaluator(temp).evaluate()
         output = Path(temp)/"verification"
-        subprocess.run([sys.executable, str(task/"tests/score.py"), temp, str(output)], check=True)
+        await asyncio.to_thread(subprocess.run, [sys.executable, str(task/"tests/score.py"), temp, str(output)], check=True)
         measured = json.loads((output/"checkpoints.json").read_text())
         rewards = json.loads((output/"reward.json").read_text())
         assert measured == expected
@@ -169,6 +168,7 @@ async def check_failed_steps(task, Session, verified_capture, obs):
     pinned = ModuleType("pinned")
     pinned.load_upstream = lambda: None
     source = Path(__file__).with_name("parity")/"harbor_note.py"
+    sys.path.insert(0, str(source.parent))
     spec = importlib.util.spec_from_file_location("stressweb_parity_regression", source)
     module = importlib.util.module_from_spec(spec)
     with patch.dict(sys.modules, {"harbor.agents.base":base, "pinned":pinned}):
@@ -202,7 +202,7 @@ async def check_failed_steps(task, Session, verified_capture, obs):
         await module.StressWebNoteAgent.run(agent, "fixture", SimpleNamespace(exec=execute), SimpleNamespace())
         await session.call("/seal", None)
         assert verified_capture(session.directory)["steps"] == 6
-        assert session.controller.execute_action.await_count == 2
+        session.controller.execute_action.assert_awaited_once_with(valid)
         assert verified_capture(session.directory)["reason"] == "done"
 
 
