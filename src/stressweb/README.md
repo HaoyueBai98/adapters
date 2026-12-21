@@ -20,15 +20,21 @@ Each task contains the agent instruction, task configuration, a Compose environm
 
 ## Run Evaluation / Harness
 
-From the repository root, generate the tasks and run the oracle with Docker Compose. The default output is `datasets/stressweb` relative to the working directory. Run `nop` separately for a no-action control.
+After registry publication, run the full Note subset with the following command.
+
+```bash
+harbor run -d stressweb/stressweb -a oracle -e docker
+```
+
+For a local checkout, start at the repository root. Generate the tasks and run the oracle with Docker Compose. The default output is `datasets/stressweb` relative to the working directory. Run `nop` separately for a no-action control.
 
 ```bash
 uv run --project src/stressweb stressweb
 harbor run -c src/stressweb/run_stressweb.yaml
-harbor run -p datasets/stressweb/note-q1-clean -a nop -e docker
+harbor run -p datasets/stressweb -a nop -e docker
 ```
 
-On Harbor 0.26.0 with Daytona, the reference solutions on [the tested adapter revision](https://github.com/HaoyueBai98/adapters/tree/38b9b5bf13275b7297e39aed11e360fa518d1019/src/stressweb) passed all 12 tasks and all 48 upstream checkpoints. The two clean no-action controls scored zero on both metrics (0/2 tasks and 0/8 checkpoints). [Harbor summary screenshot](evidence/oracle.png) · [Per-task Harbor rewards and checkpoints](evidence/oracle.json)
+On Harbor 0.26.0 with Daytona, [this revision](https://github.com/HaoyueBai98/adapters/tree/4923ecb9c9ad4e8c48c53749fd2f17fe33c01773/src/stressweb) passed all 12 reference tasks in each of three runs (36/36 trials and 144/144 checkpoints). The no-action control scored 0/12 tasks and 0/48 checkpoints across all variants. [First run screenshot](evidence/oracle.png) · [All three runs and controls](evidence/oracle.json)
 
 To reproduce a single native case with Chromium and Node installed, use a new directory for each run.
 
@@ -52,7 +58,7 @@ The generator supports a positive `--limit`, `--task-ids`, `--overwrite` and `--
 
 ## Comparison with Original Benchmark (Parity)
 
-Three runs per side covered all 12 adapted Note tasks, two queries across six variants. Each run scored 12 tasks and 48 checkpoints. Both drivers requested the same provider alias, `deepseek-v4.1-flash`.
+The table reports three runs per side at [revision 38b9b5b](https://github.com/HaoyueBai98/adapters/tree/38b9b5bf13275b7297e39aed11e360fa518d1019/src/stressweb), before the driver changes below. Each run covered all 12 adapted Note tasks across six variants. Each side scored 48 checkpoints per run. Both drivers requested the same provider alias, `deepseek-v4.1-flash`.
 
 Harbor 0.26.0 on Daytona used `stressweb-note@be52dbf` with the upstream NoteWebsiteAgent policy. Both sides used the same prompt template, screenshot history and Playwright actions with a 1920×1080 viewport, a 100-action limit and up to 16,384 response tokens per call. Both browsers collect DOM observations. The pinned policy sends page metadata, actions and images to the model and omits the DOM text. Sampling used provider defaults. Scores are fractions with sample SEM over three runs.
 
@@ -74,28 +80,45 @@ Each variant contributes two tasks per run. Counts below pool the three full run
 | semanticE | 3/6 | 5/6 | 20/24 | 21/24 |
 | semanticS | 0/6 | 3/6 | 15/24 | 20/24 |
 
-[Upstream](https://github.com/inclusionAI/AWorld-RL/tree/be52dbf33051c9b86e8e4d3c4e2394548906c75b/StressWeb) · [Drivers](https://github.com/HaoyueBai98/adapters/tree/38b9b5bf13275b7297e39aed11e360fa518d1019/src/stressweb/scripts/parity) · [Adapter PR](https://github.com/harbor-index/adapters/pull/30) · [Run scores](parity_experiment.json) · [Per-task checkpoints](evidence/parity.json)
+[Upstream](https://github.com/inclusionAI/AWorld-RL/tree/be52dbf33051c9b86e8e4d3c4e2394548906c75b/StressWeb) · [Historical drivers](https://github.com/HaoyueBai98/adapters/tree/38b9b5bf13275b7297e39aed11e360fa518d1019/src/stressweb/scripts/parity) · [Adapter PR](https://github.com/harbor-index/adapters/pull/30) · [Run scores](parity_experiment.json) · [Per-task checkpoints](evidence/parity.json)
 
 [Dataset PR](https://github.com/harbor-framework/harbor-datasets/pull/400) · [Hugging Face experiment PR](https://huggingface.co/datasets/harborframework/parity-experiments/discussions/395) · [Archived results](https://github.com/HaoyueBai98/harbor-datasets/tree/c6aa0d2914993254be78087968fddbd7c854d385/adapters/stressweb)
 
-The shared Hugging Face repository reached its file limit. The experiment PR links to a public archive with checksums.
+The [trial audit](https://github.com/HaoyueBai98/harbor-datasets/tree/71a48753bccdd959459d1d8eed4387ae8de33b37/adapters/stressweb/audit) adds action outcomes, steps and timing for 72 scored trials, 12 sanity trials and three interrupted attempts. The shared Hugging Face repository reached its file limit, so the HF PR links to a checksum-verified public archive. The provider listed `deepseek-v4.1-flash`. A separate probe returned `deepseek-v4-1-flash-261214`. The earlier drivers did not retain per-call model IDs or usage, so the served snapshot for those scores is unknown. The estimated $6.46 is the change in API usage over the formal window, including retries and the separate CLI run.
 
-To reproduce a pair, work from `src/stressweb/` in an environment with Harbor and the packages listed below. Set `STRESSWEB_UPSTREAM` to the pinned checkout’s `StressWeb` directory and supply the same `STRESSWEB_MODEL_BASE_URL` and `STRESSWEB_MODEL_API_KEY` to both host drivers. Use a new output directory for each run. Repeat the pair for each ID in `src/stressweb/manifest.json`.
+**Historical timeouts and sensitivity.** The upstream policy could continue after a time warning. The original launcher added a 9,600 s process limit in runs 2 and 3. Harbor enforced the following outer limits on the 2,400 s task budget. The last two attempts used a local HTTP timeout override. All attempts allowed 100 actions.
+
+| Phase | Harbor option | Watchdog (s) | HTTP timeout (s) |
+|---|---|---:|---:|
+| Sanity and run 1 | `--agent-timeout-multiplier 2` | 4,800 | 120 |
+| Run 1 replacement, runs 2 and 3 | `--agent-timeout-multiplier 4` | 9,600 | 120 |
+| Run 3 retry 1 | `--agent-timeout-multiplier 6` | 14,400 | 360 |
+| Run 3 retry 2 | `--agent-timeout-multiplier 12` | 28,800 | 360 |
+
+Only Harbor repeated Q1 semanticE in run 1 (watchdog at 99 actions) and Q4 semanticS in run 3 (HTTP timeout at 64, then watchdog at 96). Both replacements passed. This may favor Harbor. Using the partial scores at 99 and 96 actions in place of the replacements would give Harbor 26/36 successes (0.722222 ± 0.111111) and 128/144 checkpoints (0.888889 ± 0.048611). The uninterrupted outcomes are unknown. [Sensitivity calculation](https://github.com/HaoyueBai98/harbor-datasets/tree/71a48753bccdd959459d1d8eed4387ae8de33b37/adapters/stressweb/audit/sensitivity.json)
+
+**Running a new pair.** From `src/stressweb/`, set `STRESSWEB_UPSTREAM` to the pinned checkout’s `StressWeb` directory. Set `STRESSWEB_MODEL_BASE_URL` and `STRESSWEB_MODEL_API_KEY` on the host for both drivers. Use a dated model accepted by the provider. If only the alias is routable, set `STRESSWEB_MODEL=deepseek-v4.1-flash` on both sides and keep the dated response check. Direct access to the example snapshot has not been established.
 
 ```bash
 uv run stressweb --split parity --output-dir ./tasks
-export STRESSWEB_MODEL=deepseek-v4.1-flash
+export STRESSWEB_EXPECTED_MODEL=deepseek-v4-1-flash-261214
+export STRESSWEB_MODEL="$STRESSWEB_EXPECTED_MODEL"
+export STRESSWEB_HTTP_TIMEOUT_SEC=360
+export STRESSWEB_TRIAL_TIMEOUT_SEC=28800
 export PYTHONPATH="$PWD/scripts/parity${PYTHONPATH:+:$PYTHONPATH}"
 task=note-q1-clean
 python scripts/parity/original.py "./tasks/$task" "./original-r1/$task"
-harbor run -e daytona -p "./tasks/$task" -a harbor_note:StressWebNoteAgent -m "$STRESSWEB_MODEL" -k 1 -r 0 --override-cpus 1 --override-memory-mb 2048 --override-storage-mb 6144 --agent-timeout-multiplier 4 --environment-build-timeout-multiplier 3
+harbor run -c scripts/parity/harbor.yaml -e daytona -p "./tasks/$task" \
+  -a harbor_note:StressWebNoteAgent -m "$STRESSWEB_MODEL" -k 1 -r 0 \
+  --override-cpus 1 --override-memory-mb 2048 --override-storage-mb 6144 \
+  --agent-timeout-multiplier 13 --environment-build-timeout-multiplier 3
 ```
 
-Both drivers load the same hash-verified NoteWebsiteAgent policy with literal braces escaped in two JSON examples. The original driver uses EnvironmentManager and receives the screenshot and DOM together. Harbor retrieves them in separate browser commands and sends the parsed action to the browser service.
+Repeat with fresh directories for each task in `src/stressweb/manifest.json`. Run the six Q1 sanity cases on both sides before the three paired passes. Use one HTTP limit (default 120 s) and policy deadline (default 2,400 s) across every pair. Above, the 31,200 s outer Harbor limit gives the shared policy timer room to expire first. The native timer covers initial navigation and observation. Harbor provisions the site first and includes snapshot transfer in the timer.
 
-The native host used Liberation Sans for the browser’s default sans-serif font. Both drivers serve the clean site’s pinned Font Awesome assets locally, restrict browser requests to the site and its API, and use the same six variants. We excluded a pilot with different toolbar icons and restarted at the six-case sanity stage. Both sides passed the same 23 of 24 checkpoints and five of six tasks in that check.
+The drivers use the same hash-checked upstream policy with two literal JSON examples escaped and Linux keyboard hints. Harbor now captures the policy screenshot and DOM together immediately after recording each step, refreshing after a parse failure. It stops on `DONE` or `FAIL` even with extra parameters. Transport latency and upstream interface timers can still affect later actions. Each browser uses the clean site's local Font Awesome assets and restricts requests to Note and its API. The original host used Liberation Sans. We excluded an earlier pilot with different icons before restarting from sanity.
 
-**Retry policy.** The 100-action limit stayed fixed. Agent or provider timeouts invalidate the attempt. We repeated only the affected Harbor cases, Q1 semanticE in run 1 and Q4 semanticS in run 3. Q4 required two retries with a 360-second HTTP read timeout in `scripts/parity/test_api.py` in place of the default 120 seconds. The [per-task record](evidence/parity.json) lists the excluded attempts, partial scores and time limits. The browser service validates action arguments and collects screenshots and page metadata separately. The original controller records them together. Both environments can encounter stochastic interface changes.
+Keep `trial.json` and `model_calls.jsonl` from the native `original/` and Harbor `agent/` directories. They record the deadlines, step count, timestamps, requested and returned model IDs, response IDs and available token counts. A missing or mismatched returned model under the pin invalidates the attempt. Only score completed trials with complete call records, successful evaluation and no Harbor `exception_info`, even if a partial reward exists. Policy exceptions and timeouts invalidate the attempt on either side. Retain every interrupted attempt and its reason.
 
 **Supplementary CLI check.** [Codex CLI 0.118.0](evidence/cli.json) completed six Q1 trials on Harbor with `gpt-5.4-mini`, low reasoning effort and web search disabled. It passed 2/6 tasks and 16/24 checkpoints. We allowed 48 responses per trial and up to 2,048 output tokens per response. This check used a separate image with Codex and a scoped inference relay. It covers Harbor only and is excluded from all paired scores.
 

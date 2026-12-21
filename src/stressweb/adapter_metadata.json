@@ -33,7 +33,7 @@
           "None"
         ],
         "parity_costs": "$6.46",
-        "notes": "Three runs per side covered all 12 adapted Note tasks, two queries across six variants. Each run scored 12 tasks and 48 checkpoints. The original and Harbor run ranges overlap on both metrics. The README documents excluded queries and sites. Estimated API charge for the formal window including timeout retries and supplementary CLI. Excludes pilot, sanity and container charges."
+        "notes": "All 12 Note tasks (two queries across six variants) ran three times per side at 38b9b5b. Score ranges overlap. Model snapshots were unlogged and Harbor repeated two interrupted cases under longer limits. See the README for scope and sensitivity. Estimated API usage includes the formal runs, retries and supplementary CLI, excluding pilot, sanity and container charges."
       }
     ]
   }
