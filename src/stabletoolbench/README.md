@@ -85,7 +85,9 @@ The two run-score ranges overlap. Both environments used the same five release I
 | 88193 | 1.0000 | 1.0000 | 1.0000 | 1.0000 | 1.0000 | 1.0000 |
 | Mean | 0.933333 | 0.800000 | 0.800000 | 0.866667 | 0.933333 | 1.000000 |
 
-[Original benchmark](https://github.com/THUNLP-MT/StableToolBench/tree/aa4ed9f4737ad98bd706663f01d63623c3427812) · [Parity implementation](https://github.com/HaoyueBai98/adapters/tree/e6eda565b3c05663a1de6be4df8e02ae15af72ea/src/stabletoolbench) · [Adapter PR](https://github.com/harbor-index/adapters/pull/31) · [Per-query scores and labels](evidence/parity.json) · [Original five-query plan and scores](evidence/parity-original-plan.json) · [Separately paired query 88193](evidence/parity-backfill.json) · Dataset PR pending · Hugging Face parity PR pending
+[Original benchmark](https://github.com/THUNLP-MT/StableToolBench/tree/aa4ed9f4737ad98bd706663f01d63623c3427812) · [Parity implementation](https://github.com/HaoyueBai98/adapters/tree/e6eda565b3c05663a1de6be4df8e02ae15af72ea/src/stabletoolbench) · [Adapter PR](https://github.com/harbor-index/adapters/pull/31) · [Per-query scores and labels](evidence/parity.json) · [Original five-query plan and scores](evidence/parity-original-plan.json) · [Separately paired query 88193](evidence/parity-backfill.json) · [Dataset PR](https://github.com/harbor-framework/harbor-datasets/pull/395) · [Hugging Face parity PR](https://huggingface.co/datasets/harborframework/parity-experiments/discussions/391)
+
+The [HF index PR](https://huggingface.co/datasets/harborframework/parity-experiments/discussions/391) points to a [verified public archive](https://github.com/HaoyueBai98/harbor-datasets/tree/c3bc9a5569af0ae2fa27a955beb038262c3baf35/adapters/stabletoolbench) because the shared dataset has reached its file limit.
 
 The original five-query comparison produced mean SoPR ± sample SEM of 0.644444 ± 0.044444 upstream and 0.733333 ± 0.038490 in Harbor. The revised scores reflect the change in task composition.
 
