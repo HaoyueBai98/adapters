@@ -45,7 +45,7 @@ harbor run -e docker -p datasets/stabletoolbench -a nop -n 1
 harbor run -e docker -p datasets/stabletoolbench -a oracle -n 1
 ```
 
-On Daytona, use the adapter's private relay to connect each broker to the simulator on the controller. The host-side paired driver reaches the model from the controller. A standard in-container CLI will need a scoped inference route and its dependencies staged before the planned live run. Verify private broker connectivity and agent network isolation on the selected backend before collecting live results. [Private Daytona relay](RELAY.md)
+On Daytona, use the adapter's private relay to connect each broker to the simulator on the controller. The host-side paired driver reaches the model from the controller. The supplementary Codex trial used a scoped inference relay and a preinstalled CLI. Verify private broker connectivity and agent network isolation on the selected backend before collecting live results. [Private Daytona relay](RELAY.md)
 
 On Daytona with Harbor 0.26.0 and `claude-sonnet-4-6`, all five release tasks received three Solved votes each. All five no-action controls scored 0 without a Judge call. These measurements combine four retained tasks and one separately executed supplement. [Terminal capture](evidence/oracle-release.png) · [Votes, controls and checksums](evidence/oracle-release.json)
 
@@ -70,11 +70,16 @@ The first generator command produces all five tasks using public inputs. It fetc
 
 ## Comparison with Original Benchmark (Parity)
 
-The two run-score ranges overlap. Both environments used the same five release IDs, with the fifth measured in a separate paired batch. Each score is the mean SoPR across those five queries. The table excludes sanity and CLI checks.
+**Primary result.** The [original five-query plan](evidence/parity-original-plan.json) retains 66018, which scored zero in every run on both sides. The original runs scored 0.733333, 0.600000 and 0.600000. Harbor scored 0.666667, 0.733333 and 0.800000. These ranges overlap. The means below exclude sanity and CLI checks.
 
 | Agent | Model | Metric | Runs | Dataset Size | Original (mean ± SEM) | Harbor (mean ± SEM) |
 |---|---|---|---:|---|---:|---:|
-| `stabletoolbench-cot@aa4ed9f` | `deepseek-v4.1-flash` | SoPR | 3 | 5/5 adapted queries (5/163 in the split) | 0.844444 ± 0.044444 | 0.933333 ± 0.038490 |
+| `stabletoolbench-cot@aa4ed9f` | `deepseek-v4.1-flash` | SoPR | 3 | 5 original queries | 0.644444 ± 0.044444 | 0.733333 ± 0.038490 |
+| `stabletoolbench-cot@aa4ed9f` | `deepseek-v4.1-flash` | SoPR | 3 | 5 release queries, retrospective | 0.844444 ± 0.044444 | 0.933333 ± 0.038490 |
+
+**Query 608 accounts for the full gap.** Across three runs, the Judge returned 2 of 9 Solved votes on the original side and 6 of 9 on Harbor. Mean SoPR for 608 was 0.222222 and 0.666667, respectively. The other four original queries had equal scores across environments. The three runs cannot separate variation in answers from variation in judgments.
+
+**Release set.** After the reference solution failed on 66018, we measured 88193 in a separate paired batch. Substituting its scores adds 0.2 to each of the six run means. The four shared queries retain their original results, so these rows describe overlapping samples. The per-query table below covers the release set.
 
 | Query | Original 1 | Original 2 | Original 3 | Harbor 1 | Harbor 2 | Harbor 3 |
 |---|---:|---:|---:|---:|---:|---:|
@@ -93,13 +98,15 @@ The original five-query comparison produced mean SoPR ± sample SEM of 0.644444 
 
 Each environment requested `deepseek-v4.1-flash`. The endpoint returned `deepseek-v4-1-flash-261214` in a compatibility check. Both sides used the same `claude-sonnet-4-6` Judge because GPT-4.1 was unavailable on the project endpoint. The evaluator and three-vote scoring rule were unchanged. The Harbor runs used Daytona, with the pinned agent and broker base images fetched through a registry mirror.
 
-In a separate Harbor check, Codex CLI 0.118.0 with `gpt-5.4-mini` averaged **0.933333 SoPR** on the release tasks. It used 27 model responses in total, with a maximum of 12 per query and 2,048 output tokens per response. Reasoning effort was low and web search was disabled. [CLI results for both task sets](evidence/cli.json) · [Task 1073 commands, tool observations and submitted answer](evidence/cli-1073.json)
+The standard-agent check covers Harbor only and has no paired CLI run range. Codex CLI 0.118.0 with `gpt-5.4-mini` averaged **0.933333 SoPR** on the release tasks. It used 27 model responses in total, with a maximum of 12 per query and 2,048 output tokens per response. Reasoning effort was low and web search was disabled. [CLI results for both task sets](evidence/cli.json) · [Task 1073 commands, tool observations and submitted answer](evidence/cli-1073.json)
+
+**Tested revisions.** The [original cohort](https://github.com/HaoyueBai98/adapters/tree/a820abdb4f04bfda91e9015a1cc95d185365c798/src/stabletoolbench) used `a820abd`. The supplement used `e6eda56`. The paired drivers, runtime, broker and verifier are byte-identical across these revisions and `6d202ef`. Reference solutions and the default task selection changed. The wrapper reports the upstream algorithm revision `aa4ed9f`. The provider exposed model aliases and the probe alone cannot establish a dated snapshot for each call.
 
 Both entry points execute the unchanged `single_chain`, tree and prompt definitions read from upstream commit `aa4ed9f`. The original entry point calls its native `rapidapi_wrapper`; the Harbor custom agent sends each complete assistant turn through `stb-tool turn`. The trusted broker executes and records the calls and observations. The same small OpenAI-compatible client is used on both sides because upstream `ChatGPTFunction` rejects model names not starting with `gpt`. Its settings are temperature 0, 1,024 output tokens, zero frequency/presence penalties, thinking disabled and no automatic retries. The prompts, function schemas and 1,024-character observation truncation are unchanged.
 
 **The depth limit counts upstream chain nodes.** The root has depth 0; non-null assistant content (including an empty string) adds one Thought node; each tool call adds Action and Action Input nodes. All calls in a returned batch execute before the depth check. A nonterminal node at depth >=50 is pruned; a terminal node can finish beyond that threshold. The driver delegates those decisions to pinned upstream code. Ordinary CLI calls still close immediately after `Finish`; a paired-driver turn completes its current batch first. Its collected transcript also matches upstream's last training prefix, including its omission of final-batch tool replies.
 
-Each trial writes `run.json` with the algorithm revision and hash, effective settings, final depth, stop reason, model requests and tool-call counts. `*_CoT@1.json` preserves the native trajectory, and `answer.json` wraps it for the generated grader. Both sides use an 870-second controller deadline, 60-second model request timeout and 110-second simulator I/O timeout. Harbor's 900-second agent watchdog allows time for controller cleanup. The broker snapshot has a five-second collection timeout.
+Each trial writes `run.json` with the algorithm revision and hash, effective settings, final depth, stop reason, model requests and tool-call counts. `*_CoT@1.json` preserves the native trajectory, and `answer.json` wraps it for the generated grader. Both sides use an 870-second controller deadline, 60-second model request timeout and 110-second simulator I/O timeout. Harbor's 900-second agent watchdog allows time for controller cleanup. The broker snapshot has a five-second collection timeout. The broker owns the trace files. Its `/tools` response includes the public query ID. The agent has no shared mount for them and can only reach the public tool endpoints. The collector reads the snapshot over broker loopback.
 
 Invalid tool inputs receive an error observation and remain part of the scored attempt. The controller records provider failures, confirmed simulator transport failures and incomplete batches as infrastructure failures on both sides. The Harbor verifier gets this status from the trusted broker service. When a batch is interrupted, `tool_calls` is null and `counts_complete` is false. The requested call count remains available.
 
@@ -113,7 +120,7 @@ STB_UPSTREAM_DIR=/path/to/StableToolBench \
   uv run --locked --extra parity --group test python -m unittest discover -s tests -v
 ```
 
-The boundary checks include exact depth 50, Thought/tool depth 51, batches crossing the limit, `Finish` at/beyond the limit and before another tool, give-up ordering, invalid batches, and transport failure. They compare converted broker and direct-upstream answers. The optional Harbor seam test is skipped unless Harbor is installed. Model parity and new oracle runs remain pending.
+The boundary checks include exact depth 50, Thought/tool depth 51, batches crossing the limit, `Finish` at/beyond the limit and before another tool, give-up ordering, invalid batches, and transport failure. They compare converted broker and direct-upstream answers. The handler tests check that only the loopback collector can read the snapshot. The grader test confirms that a transport failure removes both prior outputs and exits without a score. The optional Harbor seam test is skipped unless Harbor is installed.
 
 ### Execution entry points
 
@@ -150,7 +157,7 @@ Harbor runs its existing separate verifier automatically. For original-side grad
   --results runs/sanity/original/608/judge
 ```
 
-That grader invokes the pinned converter and `eval_pass_rate.py` with three votes and the same Judge settings and SoPR mapping. The parent run directory and `run.json.side` identify the environment. For a fresh release comparison, repeat each phase over IDs `608 1073 23982 79620 88193`, finishing both sides of sanity, then both sides of full run 1, then runs 2 and 3.
+That grader invokes the pinned converter and `eval_pass_rate.py` with three votes and the same Judge settings and SoPR mapping. The parent run directory and `run.json.side` identify the environment. To reproduce the primary comparison, generate with `--task-ids 608 1073 23982 66018 79620`. Finish sanity on both sides before the first full pair and then run the second and third pairs. To reconstruct the release summary, repeat those phases for `--task-ids 88193` separately and join by side and run number.
 
 Keep a controller-owned JSON attempt plan with one entry for each planned run, side and query. Each entry has `run`, `side` (`original` or `harbor`), `query_id`, `record` (host `run.json`), and `details` (verifier `details.json`). Enter the file paths relative to that plan. Keep the full list of planned attempts, including attempts with missing output files. The report matches each verifier score to its controller attempt ID.
 
@@ -180,7 +187,7 @@ The upstream guide uses `gpt-4-turbo-preview` for standard judging and lists `gp
 
 StableToolBench source and the published baseline archive use Apache-2.0. The pinned MirrorAPI-Cache model card declares MIT. [Source license](https://github.com/THUNLP-MT/StableToolBench/blob/aa4ed9f4737ad98bd706663f01d63623c3427812/LICENSE) · [Baseline license](https://huggingface.co/datasets/stabletoolbench/baselines/blob/ea70398f955e7b58f8807187936818e794ce5140/README.md) · [Model card](https://huggingface.co/stabletoolbench/MirrorAPI-Cache/blob/df8f586d0f8d17bcbbaee11f1e8f9dd178a28c68/README.md)
 
-The adapter reports SoPR for these five queries. A no-action control receives zero under the upstream missing-`Finish` rule and requires no model call. A missing trusted trace is an infrastructure error.
+The adapter reports SoPR for these five queries. A no-action control receives zero under the upstream missing-`Finish` rule and requires no model call. A missing trusted trace or grader failure terminates verification with a nonzero exit and no valid reward. Keep these trials out of the means until the infrastructure error is resolved. Harbor 0.26.0 on Daytona exercised separate verification, broker artifact collection and the collection hook. The five passing references establish Judge acceptance on this subset only. The registry count stays at zero until the dataset is published.
 
 ## Installation / Prerequisites
 

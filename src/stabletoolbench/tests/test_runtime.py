@@ -1,10 +1,13 @@
 """Offline input, failure, deadline and complete-denominator regression tests."""
 from contextlib import contextmanager
 from copy import deepcopy
+from http.server import BaseHTTPRequestHandler
 import io
 import json
 import os
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -82,6 +85,44 @@ class RuntimeTests(unittest.TestCase):
         with self.assertRaisesRegex(InfrastructureFailure, "trial_timeout"):
             with cli_deadline(Budget(seconds=0.03)):
                 time.sleep(0.2)
+
+    def test_only_loopback_collector_can_read_broker_snapshot(self):
+        source = (TEMPLATE / "environment/broker/broker.py").read_text()
+        ns = {"BaseHTTPRequestHandler": BaseHTTPRequestHandler}
+        exec(definitions(source, ["Handler"]), ns)
+        handler = ns["Handler"]
+        server = Mock()
+        for method, path in ((handler.do_GET, "/snapshot"),
+                             (handler.do_POST, "/snapshot"),
+                             (handler.do_POST, "/stb-trace/controller.json")):
+            with self.subTest(method=method.__name__, path=path):
+                request = SimpleNamespace(client_address=("172.18.0.2", 1234),
+                                          path=path, server=server, reply=Mock())
+                method(request)
+                self.assertEqual(request.reply.call_args.args[0], 404)
+        server.trial.snapshot.assert_not_called()
+        local = SimpleNamespace(client_address=("127.0.0.1", 1234),
+                                path="/snapshot", server=server, reply=Mock())
+        handler.do_GET(local)
+        server.trial.snapshot.assert_called_once_with()
+        local.reply.assert_called_once_with(200, server.trial.snapshot.return_value)
+
+    def test_grader_refuses_failed_transport_without_reusing_scores(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            trace = Path(tmp) / "answer.json"
+            trace.write_text(json.dumps({"infrastructure_failure": "simulator_transport"}))
+            results = Path(tmp) / "verifier"
+            results.mkdir()
+            for name in ("reward.txt", "details.json"):
+                (results / name).write_text("1")
+            result = subprocess.run(
+                [sys.executable, str(TEMPLATE / "tests/grade.py"),
+                 "--trace", str(trace), "--results", str(results)],
+                capture_output=True, text=True, check=False,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Broker marked trial unscoreable", result.stderr)
+            self.assertEqual(list(results.iterdir()), [])
 
     def test_snapshot_remains_available_during_blocked_tool(self):
         entered, release = threading.Event(), threading.Event()
