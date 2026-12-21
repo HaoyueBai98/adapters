@@ -12,7 +12,7 @@ def request(path, payload=None):
     body = json.dumps(payload).encode() if payload is not None else None
     req = Request(os.environ.get("STRESSWEB_BROWSER_URL", "http://browser:8765") + path,
                   data=body, headers={"Content-Type":"application/json"})
-    with urlopen(req, timeout=90) as response:
+    with urlopen(req, timeout=195 if path == "/act" else 90) as response:
         return json.load(response)
 
 def main():

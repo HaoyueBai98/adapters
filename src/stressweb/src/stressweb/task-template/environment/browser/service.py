@@ -166,7 +166,8 @@ async def main(opts):
                 if (self.command == "POST") != (self.path in ("/act", "/seal")):
                     raise ValueError("Incorrect request method")
                 body = json.loads(self.rfile.read(n)) if n else None
-                result = asyncio.run_coroutine_threadsafe(session.call(self.path, body), loop).result(120)
+                # A Playwright action may take four 30 s attempts, plus backoff and recording.
+                result = asyncio.run_coroutine_threadsafe(session.call(self.path, body), loop).result(180)
                 status = HTTPStatus.OK
             except (ValueError, KeyError) as error:
                 status, result = HTTPStatus.BAD_REQUEST, {"error": str(error)}

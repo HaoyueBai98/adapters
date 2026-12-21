@@ -59,7 +59,7 @@ class StressWebNoteAgent(BaseAgent):
                 if kind == "FAIL" and action.get("parameters", {}).get("reason", "").startswith("API call failed:"):
                     raise RuntimeError("Model API failed; see the upstream run output")
                 command = "browser act " + shlex.quote(json.dumps(action))
-                response = await environment.exec(command, timeout_sec=120)
+                response = await environment.exec(command, timeout_sec=210)
                 if response.return_code not in (0, 1):
                     raise RuntimeError(f"Browser transport failed: {response.stderr}")
                 try:

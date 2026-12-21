@@ -4,7 +4,7 @@ from urllib.request import urlopen
 
 
 def seal(url="http://127.0.0.1:8765"):
-    with urlopen(url + "/seal", data=b"", timeout=125) as response:
+    with urlopen(url + "/seal", data=b"", timeout=195) as response:
         if json.load(response).get("sealed") is not True:
             raise RuntimeError("Browser did not seal its capture")
 

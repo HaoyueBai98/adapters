@@ -11,7 +11,7 @@ BASE = os.environ.get("STRESSWEB_BROWSER_URL", "http://browser:8765")
 
 def request(endpoint, data=None):
     payload = json.dumps(data).encode() if data is not None else None
-    with urlopen(Request(BASE + endpoint, data=payload, headers={"Content-Type":"application/json"}), timeout=90) as r:
+    with urlopen(Request(BASE + endpoint, data=payload, headers={"Content-Type":"application/json"}), timeout=195 if endpoint == "/act" else 90) as r:
         return json.load(r)
 
 def close_popups():

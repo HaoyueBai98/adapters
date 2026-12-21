@@ -21,7 +21,7 @@ network_mode = "no-network"
 [[verifier.collect]]
 service = "browser"
 command = "python /opt/stressweb/collect.py"
-timeout_sec = 140
+timeout_sec = 210
 
 [verifier.environment]
 network_mode = "no-network"

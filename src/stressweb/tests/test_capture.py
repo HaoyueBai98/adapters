@@ -128,3 +128,16 @@ def test_verifier_is_offline_from_startup():
     assert verifier["environment_mode"] == "separate"
     assert verifier["environment"]["network_mode"] == "no-network"
     assert verifier["network_mode"] == verifier["environment"]["network_mode"]
+
+
+def test_browser_action_deadline_covers_upstream_retries():
+    browser = load_file(TEMPLATE / "environment/browser_cli.py")
+    reference = load_file(TEMPLATE / "solution/reference.py")
+    # Four Playwright attempts, three backoffs and a final observation.
+    for client in (browser, reference):
+        with patch.object(client, "urlopen") as send:
+            send.return_value.__enter__.return_value.read.return_value = b'{"success": false}'
+            response = client.request("/act", {"action_type": "CLICK", "parameters": {}})
+            assert response["success"] is False
+            assert send.call_args.kwargs["timeout"] > 4 * 30 + 3 * 3 + 1
+            send.assert_called_once()
