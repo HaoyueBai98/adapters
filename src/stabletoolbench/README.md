@@ -2,15 +2,15 @@
 
 ## Overview
 
-This adapter generates five tool-use tasks from the official `G1_instruction` split. An agent calls MirrorAPI-Cache and submits its answer with `Finish`. StableToolEval grades the resulting transcript using Solvable Pass Rate (SoPR). Formal parity is pending.
+This adapter generates five tool-use tasks from the official `G1_instruction` split. An agent calls MirrorAPI-Cache and submits its answer with `Finish`. StableToolEval grades the resulting transcript using Solvable Pass Rate (SoPR).
 
 | Query ID | Request | Tool |
 |---|---|---|
 | 608 | Find details and clips for a streaming channel | Kick.com API |
 | 1073 | Find sites and keywords for birthday-party ideas | Keyword Analysis |
 | 23982 | Find anime jokes by series and keyword, and browse the collection | Anime Jokes |
-| 66018 | Look up movie listings and sessions for a particular film | Movie Showtimes |
 | 79620 | Find Dallas airports and look up DFW by code | Airports Finder |
+| 88193 | Retrieve nutrition data for a recipe with three specified quantities | Nutrition by API-Ninjas |
 
 ## What is StableToolBench?
 
@@ -21,7 +21,7 @@ StableToolBench pairs natural-language requests with tool definitions and an API
 - Each trial has its own Compose service named `broker`. It runs the original tool environment with the task's published tool schemas, the native 1,024-character observation budget, error codes and `Finish` handling.
 - A CLI agent can use `stb-tool list` and `stb-tool call NAME JSON_ARGUMENTS`. The broker accepts function calls, records observations it obtains from the simulator, and closes the trace on a terminal action.
 - The separate verifier receives `/stb-trace/answer.json` from that broker. It runs the upstream converter and `eval_pass_rate.py` with three evaluations. Each label contributes 1 (Solved), 0.5 (Unsure), or 0 (Unsolved). The per-task reward is their arithmetic mean. Infrastructure errors leave the score pending.
-- The reference solution replays the tool names and arguments from a published CoT@1 trajectory. It builds the final answer from the observations returned in the current trial. The original tool environment truncates long observations to the first 1,024 characters and appends `...`.
+- The reference solution starts from a published CoT@1 trajectory. The clip lookup also requests the first page explicitly. If the combined recipe observation is cut short, the reference solution queries each ingredient with its original quantity. It builds the final answer from the observations returned in the current trial. The original tool environment truncates long observations to the first 1,024 characters and appends `...`.
 
 ## Generated Task Structure
 
@@ -47,11 +47,7 @@ harbor run -e docker -p datasets/stabletoolbench -a oracle -n 1
 
 On Daytona, use the adapter's private relay to connect each broker to the simulator on the controller. The host-side paired driver reaches the model from the controller. A standard in-container CLI will need a scoped inference route and its dependencies staged before the planned live run. Verify private broker connectivity and agent network isolation on the selected backend before collecting live results. [Private Daytona relay](RELAY.md)
 
-**At revision `b9f7bf3`, all five oracle tasks scored 1.0 on Daytona.** The Judge (`gpt-4.1-2025-04-14`) gave three Solved votes on each task. All five no-action controls scored 0.0. For queries 608 and 1073, we verified that the generated files, executable permissions and both Harbor task hashes matched the previously graded tasks, then reused those results. Queries 23982, 66018 and 79620 ran with the same simulator and Judge settings. [Terminal screenshot](evidence/oracle.png) · [Per-query results and checksums](evidence/oracle.json)
-
-At `62efd22`, all five [Daytona no-action controls](evidence/controls.json) scored 0.0 without calling the Judge. These runs used the pinned images, isolated agent network, and separate verifier. In a [native replay](evidence/mirror-replay.json), the generated brokers forwarded 12 reference calls to MirrorAPI-Cache and collected a valid `Finish` on each of the five tasks. This replay measured tool execution only.
-
-At `a820abd`, all five reference solutions ran on Daytona using MirrorAPI-Cache and the same Judge as the paired experiment, `claude-sonnet-4-6`. The [new reference scores](evidence/oracle-votes.json) average 0.733 SoPR (11 of 15 votes Solved). Queries 1073, 23982 and 79620 received three Solved votes each. The simulator described clips without providing individual links for 608 (2/3 Solved). For 66018 it returned showtimes for one movie and a description of the catalog without the full schedule (0/3 Solved). The earlier GPT-4.1 scores above are specific to that earlier configuration.
+On Daytona with Harbor 0.26.0 and `claude-sonnet-4-6`, all five release tasks received three Solved votes each. All five no-action controls scored 0 without a Judge call. These measurements combine four retained tasks and one separately executed supplement. [Terminal capture](evidence/oracle-release.png) · [Votes, controls and checksums](evidence/oracle-release.json)
 
 ## Usage: Create Task Directories
 
@@ -68,9 +64,9 @@ The first generator command produces all five tasks using public inputs. It fetc
 |---|---|---|
 | `--upstream-dir` | `STB_UPSTREAM_DIR` | Git checkout containing the pinned StableToolBench commit |
 | `--toolenv-dir` | `STB_TOOLENV_DIR` | ToolBench tool directory containing the `Data`, `Entertainment` and `Travel` subdirectories |
-| `--baseline-archive` | `STB_BASELINE_ARCHIVE` | Official `data_baselines.zip`, required for 23982, 66018 and 79620 |
+| `--baseline-archive` | `STB_BASELINE_ARCHIVE` | Official `data_baselines.zip`, required for 23982, 79620, 88193 and the optional 66018 |
 
-`--split parity` selects the same five fixed queries as the default generator. `--task-ids` selects individual query IDs or task directory names. `--limit` takes the first N in the selected order and `--overwrite` regenerates existing tasks.
+`--split parity` selects the same five fixed queries as the default generator. `--task-ids` selects individual query IDs or task directory names. `--limit` takes the first N in the selected order and `--overwrite` regenerates existing tasks. Use a fresh output directory when changing scope. To reproduce the original set, omit `--split` and pass `--task-ids 608 1073 23982 66018 79620`.
 
 ## Comparison with Original Benchmark (Parity)
 
@@ -102,7 +98,7 @@ STB_UPSTREAM_DIR=/path/to/StableToolBench \
 
 The boundary checks include exact depth 50, Thought/tool depth 51, batches crossing the limit, `Finish` at/beyond the limit and before another tool, give-up ordering, invalid batches, and transport failure. They compare converted broker and direct-upstream answers. The optional Harbor seam test is skipped unless Harbor is installed. Model parity and new oracle runs remain pending.
 
-### Execution entry points (after protocol confirmation)
+### Execution entry points
 
 Use one Python environment containing both Harbor and this adapter for the custom agent. Harbor 0.26.0 requires Python 3.12; task generation and the standalone offline checks still support Python 3.11. For example, from this adapter directory:
 
@@ -137,7 +133,7 @@ Harbor runs its existing separate verifier automatically. For original-side grad
   --results runs/sanity/original/608/judge
 ```
 
-That grader invokes the pinned converter and `eval_pass_rate.py` with three votes and the same Judge settings and SoPR mapping. The parent run directory and `run.json.side` identify the environment. Repeat each phase over IDs `608 1073 23982 66018 79620`, finishing both sides of sanity, then both sides of full run 1, then runs 2 and 3.
+That grader invokes the pinned converter and `eval_pass_rate.py` with three votes and the same Judge settings and SoPR mapping. The parent run directory and `run.json.side` identify the environment. For a fresh release comparison, repeat each phase over IDs `608 1073 23982 79620 88193`, finishing both sides of sanity, then both sides of full run 1, then runs 2 and 3.
 
 Keep a controller-owned JSON attempt plan with one entry for each planned run, side and query. Each entry has `run`, `side` (`original` or `harbor`), `query_id`, `record` (host `run.json`), and `details` (verifier `details.json`). Enter the file paths relative to that plan. Keep the full list of planned attempts, including attempts with missing output files. The report matches each verifier score to its controller attempt ID.
 
@@ -146,13 +142,17 @@ Keep a controller-owned JSON attempt plan with one entry for each planned run, s
   --plan runs/attempts.json --output runs/accounting.json
 ```
 
-The accounting report lists planned, attempted and scored counts for each side and run. It publishes a mean after all five attempts for that side and run have matching controller settings and valid scores. Resolve incomplete attempts before reporting parity. Live provider compatibility, container verification and formal parity remain pending.
+The accounting report lists planned, attempted and scored counts for each side and run. It publishes a mean after all five attempts for that side and run have matching controller settings and valid scores. Resolve incomplete attempts before reporting parity. A plan must use the same five IDs in both environments and every run. Historical and release sets are validated independently.
 
 ## Notes & Caveats
 
-The [initial registry proposal](https://github.com/harbor-index/adapters/pull/31) covers these five fixed `G1_instruction` queries. We retained two queries evaluated during development (608 and 1073) and fixed three additional IDs before their Harbor oracle runs. Each has a published CoT@1 tool-call sequence ending in `Finish` and matching tool definitions, which provide a reproducible starting point for a live oracle. The actions for 608 and 1073 come from the repository's `data_example/answer/virtual_chatgpt_cot` sample. Those for 23982, 66018 and 79620 come from `data_baselines/chatgpt_cot/G1_instruction` in the official baseline archive. The source manifest records the exact paths and SHA-256 digests. [Five-task source manifest](src/stabletoolbench/sources.json)
+The adapter covers five of the 163 `G1_instruction` queries. Each contributes 20% of the mean. The results describe these requests only. The published CoT@1 actions for 608 and 1073 come from the upstream sample. The other traces come from the official baseline archive. [Source paths and hashes](src/stabletoolbench/sources.json)
 
-This purposive sample covers five of the 163 queries in the split. Moving one query's SoPR from 0 to 1 moves the five-query mean by 20 percentage points, so report per-query results alongside the run means. The upstream guide uses `gpt-4-turbo-preview` for standard judging and lists `gpt-4o` in its MirrorAPI-Cache results. Our proposed `gpt-4.1-2025-04-14` Judge supports a paired comparison within this five-query scope. [Upstream evaluation guide and results](https://github.com/THUNLP-MT/StableToolBench/blob/aa4ed9f4737ad98bd706663f01d63623c3427812/README.md)
+**Scope change after the first comparison.** Query 66018 asks for all movie sessions. MirrorAPI-Cache returns a description of that endpoint, with sessions only for a single movie on a separate lookup. Both sides scored zero on this query in every paired run. The [initial oracle](evidence/oracle-votes.json) and [revised oracle](evidence/oracle-recheck.json) also scored zero with the parity Judge. An earlier [GPT-4.1 check](evidence/oracle.json) used a different Judge and task revision. The generator retains 66018 for explicit reproduction and excludes it from the registry set.
+
+The supplement uses 88193, a read-only request with fixed quantities and a published CoT@1 trace. We checked eligible queries in ascending ID order after 66018, requiring a single tool, a parameterized lookup, fixed public inputs, matching definitions and usable observations from the simulator. We excluded requests dependent on live rankings, changing account information or unavailable results. The reference and no-action checks preceded separate paired runs of 88193. The four retained tasks keep their original scores. For the new five-task mean, each supplemental score is joined to the same side and run number.
+
+The upstream guide uses `gpt-4-turbo-preview` for standard judging and lists `gpt-4o` in its MirrorAPI-Cache results. The different Judge and task scope limit direct comparisons with those results. [Upstream evaluation guide and results](https://github.com/THUNLP-MT/StableToolBench/blob/aa4ed9f4737ad98bd706663f01d63623c3427812/README.md)
 
 | Input | Fixed public revision |
 |---|---|
@@ -163,7 +163,7 @@ This purposive sample covers five of the 163 queries in the split. Moving one qu
 
 StableToolBench source and the published baseline archive use Apache-2.0. The pinned MirrorAPI-Cache model card declares MIT. [Source license](https://github.com/THUNLP-MT/StableToolBench/blob/aa4ed9f4737ad98bd706663f01d63623c3427812/LICENSE) · [Baseline license](https://huggingface.co/datasets/stabletoolbench/baselines/blob/ea70398f955e7b58f8807187936818e794ce5140/README.md) · [Model card](https://huggingface.co/stabletoolbench/MirrorAPI-Cache/blob/df8f586d0f8d17bcbbaee11f1e8f9dd178a28c68/README.md)
 
-The WIP reports SoPR for these five queries. A no-action control receives zero under the upstream missing-`Finish` rule and requires no model call. A missing trusted trace is an infrastructure error.
+The adapter reports SoPR for these five queries. A no-action control receives zero under the upstream missing-`Finish` rule and requires no model call. A missing trusted trace is an infrastructure error.
 
 ## Installation / Prerequisites
 

@@ -32,3 +32,8 @@ class GenerationTests(unittest.TestCase):
             })
             self.assertEqual(result.returncode, 42)
             self.assertEqual(list(logs.iterdir()), [])
+
+    def test_release_keeps_original_movie_query_opt_in_only(self):
+        from stabletoolbench.adapter import RELEASE_IDS, TASKS
+        self.assertEqual(RELEASE_IDS, (608, 1073, 23982, 79620, 88193))
+        self.assertEqual(set(TASKS), set(RELEASE_IDS) | {66018})

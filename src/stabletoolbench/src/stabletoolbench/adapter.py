@@ -19,6 +19,8 @@ BASELINE_REVISION = "ea70398f955e7b58f8807187936818e794ce5140"
 BASELINE_SHA256 = "c3c755f68ccd006788d247eb73d644b4c4ea13620ea4702621d921958a80b79c"
 TASKS = {int(key): value for key, value in
          json.loads(Path(__file__).with_name("sources.json").read_text()).items()}
+# The catalog simulator does not return showtimes. Keep 66018 opt-in for replication.
+RELEASE_IDS = (608, 1073, 23982, 79620, 88193)
 SPLIT = "G1_instruction"
 TEMPLATE = Path(__file__).with_name("task-template")
 
@@ -246,7 +248,7 @@ class StableToolBenchAdapter:
         self.overwrite = overwrite
 
     def run(self):
-        wanted = list(TASKS) if self.task_ids is None else list(dict.fromkeys(self.task_ids))
+        wanted = list(RELEASE_IDS) if self.task_ids is None else list(dict.fromkeys(self.task_ids))
         if not set(wanted) <= TASKS.keys():
             raise ValueError(f"Supported development IDs are {list(TASKS)}")
         if self.limit is not None:

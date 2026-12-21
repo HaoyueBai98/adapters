@@ -13,7 +13,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from stabletoolbench.accounting import summarize
-from stabletoolbench.adapter import TASKS, TEMPLATE, definitions
+from stabletoolbench.adapter import RELEASE_IDS, TEMPLATE, definitions
 from stabletoolbench.parity import ToolIO, run_trial
 from stabletoolbench.runtime import (Budget, BoundedRequests, COLLECT_TIMEOUT_SEC,
     InfrastructureFailure, MODEL_TIMEOUT_SEC, TOOL_TIMEOUT_SEC, TRIAL_TIMEOUT_SEC,
@@ -152,7 +152,7 @@ class AccountingTests(unittest.TestCase):
         self.root = Path(self.temporary.name)
         self.plan = []
         for side in ("original", "harbor"):
-            for query_id in TASKS:
+            for query_id in RELEASE_IDS:
                 stem = f"{side}-{query_id}"
                 record = {"side": side, "query_id": query_id, "execution_status": "completed",
                           "attempt_id": stem,
@@ -168,6 +168,13 @@ class AccountingTests(unittest.TestCase):
 
     def tearDown(self):
         self.temporary.cleanup()
+
+    def test_historical_and_release_scopes_cannot_be_mixed(self):
+        for item in self.plan:
+            if item["side"] == "original" and item["query_id"] == 88193:
+                item["query_id"] = 66018
+        with self.assertRaisesRegex(ValueError, "all five fixed tasks"):
+            summarize(self.plan, self.root)
 
     def test_agent_failure_remains_in_five_task_denominator(self):
         for side in ("original", "harbor"):

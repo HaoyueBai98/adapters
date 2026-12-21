@@ -10,7 +10,7 @@ import json
 import math
 from pathlib import Path
 
-from .adapter import TASKS
+from .adapter import RELEASE_IDS, TASKS
 
 PROTOCOL_FIELDS = ("upstream_revision", "algorithm_sha256", "method", "chain_depth_limit",
                    "model", "decoding", "budgets_sec")
@@ -28,9 +28,13 @@ def summarize(plan, root):
         groups[key[:2]].append(item)
     if not groups:
         raise ValueError("Empty attempt plan")
+    historical_ids = {608, 1073, 23982, 66018, 79620}
+    scope = None
     for (side, run), items in groups.items():
-        if {int(x["query_id"]) for x in items} != set(TASKS):
+        current = {int(x["query_id"]) for x in items}
+        if current not in (set(RELEASE_IDS), historical_ids) or (scope and scope != current):
             raise ValueError("Every planned run must contain all five fixed tasks")
+        scope = current
         if ("harbor" if side == "original" else "original", run) not in groups:
             raise ValueError("Every planned run needs both parity sides")
 

@@ -41,5 +41,14 @@
       "Travel/airports_finder.json": "f0bf0bdbdcd383ae773693ed21f1637a54652b5fd898a4e2c24ecd214d9cc3e0"
     },
     "oracle": "extended_oracle.py"
+  },
+  "88193": {
+    "trace_source": "baseline",
+    "trace_path": "data_baselines/chatgpt_cot/G1_instruction/88193_CoT@1.json",
+    "trace_sha256": "b3e21698a935da60b912f5488de491b2bc1402e2462bb79ca5360b82175a019b",
+    "tools": {
+      "Food/nutrition_by_api_ninjas.json": "82043e9ae98a29f2c9dd9cb9ea5ccc28f8841427642354e222d162c2e42b6aec"
+    },
+    "oracle": "nutrition_oracle.py"
   }
 }

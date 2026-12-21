@@ -1,7 +1,7 @@
 import argparse
 import os
 
-from .adapter import StableToolBenchAdapter
+from .adapter import RELEASE_IDS, StableToolBenchAdapter
 
 
 def main():
@@ -16,9 +16,12 @@ def main():
     parser.add_argument("--limit", type=int)
     parser.add_argument("--overwrite", action="store_true")
     args = parser.parse_args()
-    del args.split  # The parity split is the entire five-query adapter.
+    parity_split = args.split == "parity"
+    del args.split
     if args.task_ids:
         args.task_ids = [int(item.removeprefix("g1-instruction-")) for item in args.task_ids]
+        if parity_split and not set(args.task_ids) <= set(RELEASE_IDS):
+            parser.error("The parity split only contains the five release queries.")
     StableToolBenchAdapter(**vars(args)).run()
 
 
