@@ -17,6 +17,11 @@ async def run(args):
     from environment_manager import EnvironmentManager
     from playwright_controller import PlaywrightController
 
+    # Load the route policy from the adapter source and only data from the task.
+    template = Path(__file__).resolve().parents[2] / "src/stressweb/task-template"
+    sys.path.insert(0, str(template / "environment/browser"))
+    from note_routes import install_routes
+
     # The model credential belongs to the host policy only. Keep it out of
     # npm, the website and the browser processes that inherit our environment.
     model_key = os.environ.pop("STRESSWEB_MODEL_API_KEY", None)
@@ -39,8 +44,10 @@ async def run(args):
     manager = EnvironmentManager(str(site))
     controller = PlaywrightController(headless=True)
     try:
-        url, _, _ = await manager.start()
+        url, _, backend_port = await manager.start()
         await controller.initialize()
+        await install_routes(controller.context, url, f"http://localhost:{backend_port}",
+                             task / "environment/browser/note_routes")
         if model_key is not None:
             os.environ["STRESSWEB_MODEL_API_KEY"] = model_key
         result_dir = output / "original"

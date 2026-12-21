@@ -67,6 +67,13 @@ class StressWebAdapter:
             site = SITE + MANIFEST["modes"][mode]
             files = {key: "environment/browser/site/" + key[len(site)+1:]
                      for key in SOURCES if key.startswith(site + "/")}
+            if mode != "clean":
+                # Keep the upstream site byte-for-byte intact. Serve the clean
+                # variant's pinned CSS and fonts for the other variants' CDN URLs.
+                icons = SITE + "/frontend/public/assets/font-awesome/"
+                for key in SOURCES:
+                    if key == icons + "all.min.css" or key.startswith(icons + "fonts/"):
+                        files[key] = "environment/browser/note_routes/" + key[len(icons):]
             for module in ("web_actions", "playwright_controller"):
                 files[f"StressWeb/{module}.py"] = f"environment/browser/{module}.py"
             files[f"StressWeb/evaluator/note_query{query}.py"] = "tests/evaluator.py"

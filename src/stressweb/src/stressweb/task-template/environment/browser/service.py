@@ -12,7 +12,6 @@ import time
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlsplit
 
 from action_input import validate_action
 from playwright_controller import PlaywrightController
@@ -35,14 +34,10 @@ class Session:
     async def start(self):
         self.directory.mkdir(parents=True, exist_ok=False)
         await self.controller.initialize()
-        # Only the website may supply browser content. Agent actions stay on its frontend.
-        async def website_only(route):
-            url = urlsplit(route.request.url)
-            if url.scheme == "http" and ("http://" + url.netloc) in (self.frontend, self.backend):
-                await route.continue_()
-            else:
-                await route.abort()
-        await self.controller.context.route("**/*", website_only)
+        from note_routes import install_routes
+
+        await install_routes(self.controller.context, self.frontend, self.backend,
+                             Path(__file__).with_name("note_routes"))
         await self.controller.page.goto(self.frontend, wait_until="networkidle")
         await asyncio.sleep(2)
         self.started = time.monotonic()
