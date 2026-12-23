@@ -72,3 +72,32 @@ harbor run -e stabletoolbench.mirror_relay.environment:MirrorDaytonaEnvironment 
 ```
 
 The private relay uses the broker's loopback endpoint. To run under local Docker with a directly reachable simulator, export `STB_MIRROR_URL` in the Harbor launcher's shell so Compose can configure the broker.
+
+## Supplementary Codex CLI
+
+Use the Harbor 0.26.0 Python environment from the [execution instructions](README.md#execution-entry-points) with PyYAML, Daytona and the local MirrorAPI service above. The [CLI check](evidence/cli.json) used Harbor's built-in Codex agent on separate task copies. The standard tasks keep the agent offline.
+
+The following command copies a freshly generated release set into a new directory. The [installer](src/stabletoolbench/mirror_relay/codex_install.py) pins Codex 0.118.0 and ripgrep to the official Linux npm archive by SHA-512. The image build needs access to `registry.npmjs.org`. At runtime the agent sees the broker and an [inference mailbox](src/stabletoolbench/mirror_relay/codex_mailbox.py) on separate internal networks. The task instructions, tools, reference and verifier stay unchanged.
+
+```sh
+export PYTHONPATH="$PWD/src${PYTHONPATH:+:$PYTHONPATH}"
+python -m stabletoolbench.mirror_relay.codex ./datasets/stabletoolbench ./codex-tasks
+```
+
+On the controller, set `STB_CLI_BASE_URL` to a trusted HTTPS Responses API base URL ending in `/v1` and `STB_CLI_KEY` to its credential. The [controller relay](src/stabletoolbench/mirror_relay/codex.py) forwards only streaming requests for `gpt-5.4-mini`, with up to 12 requests per task and 2,048 output tokens per response. It disables response storage and rejects hosted tools and remote file references. The agent receives a placeholder key. The separate verifier needs a reachable Judge endpoint via the three Judge settings above. The recorded run used a controller relay for its Judge connection. This command uses the verifier's configured endpoint directly.
+
+Preview the settings privately with the following command. Remove `--print-config` to start the five trials, which use Daytona and call both models.
+
+```sh
+(
+  unset CODEX_API_KEY CODEX_AUTH_JSON_PATH CODEX_FORCE_AUTH_JSON
+  export OPENAI_API_KEY=local-mailbox OPENAI_BASE_URL=http://inference:8391/v1
+  harbor run -p ./codex-tasks -a codex -m openai/gpt-5.4-mini \
+    -e stabletoolbench.mirror_relay.environment:CodexDaytonaEnvironment \
+    --ak version=0.118.0 --ak skip_install=true \
+    --ak reasoning_effort=low --ak web_search=disabled \
+    -n 1 -k 1 -r 0 --print-config
+)
+```
+
+Check each trial's `cli-usage.jsonl`, agent trajectory and verifier result before aggregating scores. Keep CLI results separate from the paired CoT@1 runs.

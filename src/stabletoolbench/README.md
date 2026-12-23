@@ -45,9 +45,9 @@ harbor run -e docker -p datasets/stabletoolbench -a nop -n 1
 harbor run -e docker -p datasets/stabletoolbench -a oracle -n 1
 ```
 
-On Daytona, use the adapter's private relay to connect each broker to the simulator on the controller. The host-side paired driver reaches the model from the controller. The supplementary Codex trial used a scoped inference relay and a preinstalled CLI. Verify private broker connectivity and agent network isolation on the selected backend before collecting live results. [Private Daytona relay](RELAY.md)
+On Daytona, use the adapter's private relay to connect each broker to the simulator on the controller. The host-side paired driver reaches the model from the controller. For the supplementary Codex check, [prepare separate task copies with the pinned CLI and run the controller relay](RELAY.md#supplementary-codex-cli). The standard agent network stays offline. Verify private broker connectivity and agent network isolation on the selected backend before collecting live results. [Private Daytona relay](RELAY.md)
 
-On Daytona with Harbor 0.26.0 and `claude-sonnet-4-6`, all five release tasks received three Solved votes each. All five no-action controls scored 0 without a Judge call. These measurements combine four retained tasks and one separately executed supplement. [Terminal capture](evidence/oracle-release.png) · [Votes, controls and checksums](evidence/oracle-release.json)
+On Daytona with Harbor 0.26.0 and `claude-sonnet-4-6`, all five release tasks received three Solved votes each. All five no-action controls scored 0 without a Judge call. These measurements combine four retained tasks and one separately executed supplement. The live reference, parity and CLI results below predate the broker changes for late calls and malformed inputs. The archived checksums identify the measured versions. [Terminal capture](evidence/oracle-release.png) · [Votes, controls and checksums](evidence/oracle-release.json)
 
 ## Usage: Create Task Directories
 
@@ -77,7 +77,9 @@ The first generator command produces all five tasks using public inputs. It fetc
 | `stabletoolbench-cot@aa4ed9f` | `deepseek-v4.1-flash` | SoPR | 3 | 5 original queries | 0.644444 ± 0.044444 | 0.733333 ± 0.038490 |
 | `stabletoolbench-cot@aa4ed9f` | `deepseek-v4.1-flash` | SoPR | 3 | 5 release queries, retrospective | 0.844444 ± 0.044444 | 0.933333 ± 0.038490 |
 
-**Query 608 accounts for the full gap.** Across three runs, the Judge returned 2 of 9 Solved votes on the original side and 6 of 9 on Harbor. Mean SoPR for 608 was 0.222222 and 0.666667, respectively. The other four original queries had equal scores across environments. The three runs cannot separate variation in answers from variation in judgments.
+**Query 608 accounts for the full gap.** Across three runs, the Judge returned 2 of 9 Solved votes on the original side and 6 of 9 on Harbor. Mean SoPR for 608 was 0.222222 and 0.666667, respectively. The other four original queries had equal scores across environments. The separate sanity check had 0 of 3 Solved votes upstream and 3 of 3 in Harbor. It is excluded from the means.
+
+The [eight recorded traces and submitted answers](https://github.com/HaoyueBai98/harbor-datasets/tree/7fd9e315d5511e1fea2a15e6cb3ce322402aa937/adapters/stabletoolbench/traces) show that the original agent retried with an empty cursor in every trial. Harbor used an empty cursor only in run 2 and otherwise repeated `"0"`. Neither side received an itemized clip list. The votes split on three of the six formal answers. Both the tool paths and answers varied, so these results cannot isolate Judge variability. The upstream evaluator retained labels and discarded explanations. The public traces mask identifiers, URLs and dates.
 
 **Release set.** After the reference solution failed on 66018, we measured 88193 in a separate paired batch. Substituting its scores adds 0.2 to each of the six run means. The four shared queries retain their original results, so these rows describe overlapping samples. The per-query table below covers the release set.
 
@@ -108,7 +110,7 @@ Both entry points execute the unchanged `single_chain`, tree and prompt definiti
 
 Each trial writes `run.json` with the algorithm revision and hash, effective settings, final depth, stop reason, model requests and tool-call counts. `*_CoT@1.json` preserves the native trajectory, and `answer.json` wraps it for the generated grader. Both sides use an 870-second controller deadline, 60-second model request timeout and 110-second simulator I/O timeout. Harbor's 900-second agent watchdog allows time for controller cleanup. The broker snapshot has a five-second collection timeout. The broker owns the trace files. Its `/tools` response includes the public query ID. The agent has no shared mount for them and can only reach the public tool endpoints. The collector reads the snapshot over broker loopback.
 
-Invalid tool inputs receive an error observation and remain part of the scored attempt. The controller records provider failures, confirmed simulator transport failures and incomplete batches as infrastructure failures on both sides. The Harbor verifier gets this status from the trusted broker service. When a batch is interrupted, `tool_calls` is null and `counts_complete` is false. The requested call count remains available.
+Invalid tool inputs, including malformed UTF-8 arguments, receive an error observation and remain part of the scored attempt. For CLI trials the collector grades completed calls up to the cutoff. An unfinished attempt scores zero. A late call cannot undo an accepted `Finish`, and the collector does not wait for an outstanding call. The controller records provider failures, confirmed simulator transport failures and incomplete batches as infrastructure failures on both sides. The Harbor verifier gets this status from the trusted broker service. When a batch is interrupted, `tool_calls` is null and `counts_complete` is false. The requested call count remains available.
 
 ### Offline checks
 
@@ -171,6 +173,8 @@ The accounting report lists planned, attempted and scored counts for each side a
 ## Notes & Caveats
 
 The adapter covers five of the 163 `G1_instruction` queries. Each contributes 20% of the mean. The results describe these requests only. The published CoT@1 actions for 608 and 1073 come from the upstream sample. The other traces come from the official baseline archive. [Source paths and hashes](src/stabletoolbench/sources.json)
+
+**Initial selection.** Before the first paired run we chose the two upstream examples and three additional single-tool workflows by hand. The archived actions and matching tool definitions let us build references for different lookup patterns. Query 23982 combines series and keyword searches with a full-list request. Query 79620 pairs a city lookup (Dallas) with a code lookup (DFW). In the pinned ChatGPT CoT@1 archive, 104 of 163 queries have a tool call followed by a terminal `Finish` with a nonempty `give_answer` response. This checks trace structure only. We have not established how many of the remaining queries have working references.
 
 **Scope change after the first comparison.** Query 66018 asks for all movie sessions. MirrorAPI-Cache returns a description of that endpoint, with sessions only for a single movie on a separate lookup. Both sides scored zero on this query in every paired run. The [initial oracle](evidence/oracle-votes.json) and [revised oracle](evidence/oracle-recheck.json) also scored zero with the parity Judge. An earlier [GPT-4.1 check](evidence/oracle.json) used a different Judge and task revision. The generator retains 66018 for explicit reproduction and excludes it from the registry set.
 

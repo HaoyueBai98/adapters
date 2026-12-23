@@ -25,6 +25,66 @@ from test_parity import FakeNative, ScriptedModel, broker_type, message
 
 
 class RuntimeTests(unittest.TestCase):
+    def test_finished_trace_survives_late_calls_and_turns(self):
+        broker = broker_type()({"query_id": 1073, "query": "test"}, FakeNative())
+        self.assertEqual(broker.call("Finish", "{}")["code"], 3)
+        finished = broker.snapshot()
+        self.assertTrue(finished["raw"]["answer_generation"]["valid_data"])
+        broker.budget.tighten(0)
+        for request in (lambda: broker.call("work", "{}"), lambda: broker.turn(message())):
+            with self.assertRaises(ValueError):
+                request()
+            self.assertEqual(broker.snapshot(), finished)
+            self.assertIsNone(broker.failure)
+
+    def test_expired_cli_keeps_completed_prefix(self):
+        broker = broker_type()({"query_id": 1073, "query": "test"}, FakeNative())
+        broker.call("work", "{}")
+        prefix = broker.snapshot()
+        broker.budget.tighten(0)
+        with self.assertRaises(ValueError):
+            broker.call("Finish", "{}")
+        self.assertTrue(broker.closed)
+        self.assertEqual(broker.snapshot(), prefix)
+        self.assertFalse(prefix["raw"]["answer_generation"]["valid_data"])
+        self.assertIsNone(prefix["infrastructure_failure"])
+        self.assertEqual(broker.env.calls, ["work"])
+
+    def test_expiry_during_finish_never_commits_partial_success(self):
+        class SlowFinish(FakeNative):
+            def step(self, **kwargs):
+                result = super().step(**kwargs)
+                broker.budget.tighten(0)
+                return result
+
+        broker = broker_type()({"query_id": 1073, "query": "test"}, SlowFinish())
+        before = broker.snapshot()
+        with self.assertRaises(ValueError):
+            broker.call("Finish", "{}")
+        self.assertEqual(broker.snapshot(), before)
+        self.assertTrue(broker.closed)
+
+    def test_trusted_controller_deadline_still_invalidates_turn(self):
+        broker = broker_type()({"query_id": 1073, "query": "test"}, FakeNative())
+        with patch.object(Path, "exists", return_value=True), patch.object(
+                Path, "read_text", return_value='{"deadline_monotonic": 0}'):
+            with self.assertRaisesRegex(InfrastructureFailure, "trial_timeout"):
+                broker.turn(message())
+        self.assertEqual(broker.snapshot()["infrastructure_failure"], "trial_timeout")
+
+    def test_lone_surrogates_are_retryable_and_collectable(self):
+        broker = broker_type()({"query_id": 1073, "query": "test"}, FakeNative())
+        invalid = b'{"q":"\xe9"}'.decode("utf-8", "surrogateescape")
+        for args in (invalid, r'{"q":"\udce9"}'):
+            self.assertEqual(broker.call("work", args)["code"], 2)
+        self.assertEqual(broker.env.calls, [])
+        self.assertEqual(broker.call("work", '{"q":"é"}')["code"], 0)
+        self.assertEqual(broker.call("Finish", "{}")["code"], 3)
+        snapshot = broker.snapshot()
+        self.assertTrue(snapshot["raw"]["answer_generation"]["valid_data"])
+        self.assertIsNone(snapshot["infrastructure_failure"])
+        json.dumps(snapshot, ensure_ascii=False).encode("utf-8")
+
     def test_bad_arguments_are_observations_without_calling_simulator(self):
         for arguments in ("[1]", "null", '"text"', "1", "{broken"):
             with self.subTest(arguments=arguments):
@@ -129,18 +189,22 @@ class RuntimeTests(unittest.TestCase):
 
         class BlockingNative(FakeNative):
             def step(self, **kwargs):
-                entered.set()
-                release.wait(2)
+                if self.calls:
+                    entered.set()
+                    release.wait(2)
                 return super().step(**kwargs)
 
         broker = broker_type()({"query_id": 608, "query": "test"}, BlockingNative())
+        broker.call("work", "{}")
+        prefix = broker.snapshot()
         worker = threading.Thread(target=broker.call, args=("work", "{}"))
         worker.start()
         try:
             self.assertTrue(entered.wait(1))
             snapshot = broker.snapshot()
-            self.assertEqual(snapshot["infrastructure_failure"], "tool_turn_in_progress")
-            self.assertEqual(snapshot["raw"]["trys"][0]["chain"], [])
+            self.assertEqual(snapshot, prefix)
+            self.assertIsNone(snapshot["infrastructure_failure"])
+            self.assertEqual(len(snapshot["raw"]["trys"][0]["chain"]), 2)
         finally:
             release.set()
             worker.join(3)
