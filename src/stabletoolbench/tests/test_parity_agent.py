@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import shlex
+import time
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
@@ -22,13 +23,15 @@ except ImportError:
 class HarborSeamTests(unittest.IsolatedAsyncioTestCase):
     async def test_driver_through_harbor_exec(self):
         native = FakeNative()
-        trial = broker_type()({"query_id": 608, "query": native.input_description}, native)
         controller_records = []
 
         class OfflineEnvironment:
             async def service_exec(self, command, service, timeout_sec):
                 assert service == "broker"
-                controller_records.append(json.loads(shlex.split(command)[-2]))
+                state, remaining = shlex.split(command)[-2:]
+                controller_records.append(json.loads(state))
+                controller.write_text(json.dumps({**controller_records[-1],
+                    "deadline_monotonic": time.monotonic() + float(remaining)}))
                 return SimpleNamespace(return_code=0, stdout="", stderr="")
 
             async def exec(self, command, timeout_sec):
@@ -43,6 +46,8 @@ class HarborSeamTests(unittest.IsolatedAsyncioTestCase):
                 return SimpleNamespace(return_code=0, stdout=json.dumps(data), stderr="")
 
         with TemporaryDirectory() as directory:
+            controller = Path(directory) / "controller.json"
+            trial = broker_type(controller)({"query_id": 608, "query": native.input_description}, native)
             agent = StableToolBenchParityAgent(logs_dir=Path(directory),
                                                upstream_dir=os.environ["STB_UPSTREAM_DIR"],
                                                model_name="offline-scripted")
@@ -53,6 +58,7 @@ class HarborSeamTests(unittest.IsolatedAsyncioTestCase):
                     "stabletoolbench.parity_agent.ChatCompletions", return_value=model):
                 await agent.setup(environment)
                 await agent.run("CLI instructions are not the native prompt", environment, context)
+            self.assertTrue(trial.controlled)
             self.assertEqual(context.metadata["final_depth"], 50)
             self.assertEqual(context.metadata["stop_reason"], "max_depth")
             self.assertEqual(context.metadata["tool_calls"], 25)

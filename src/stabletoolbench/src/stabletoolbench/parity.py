@@ -164,6 +164,10 @@ class TurnModel:
         self.io.budget.remaining()
         message, code, tokens = self.model.parse(**kwargs)
         self.io.budget.remaining()
+        # The upstream converter treats the presence of this legacy key as
+        # a function call, even when a tool_calls response sets it to null.
+        if isinstance(message, dict) and message.get("function_call") is None:
+            message.pop("function_call", None)
         self.io.prepare(message)
         return message, code, tokens
 

@@ -15,10 +15,12 @@ from stabletoolbench.parity import ToolIO, load_chain, run_trial
 from stabletoolbench.runtime import Budget, InfrastructureFailure, bind_requests, failure_kind, guarded_step
 
 
-def broker_type():
+def broker_type(controller=None):
     namespace = {key: globals()[key] for key in (
         "json", "deepcopy", "contextmanager", "threading", "time", "Path", "Budget",
         "InfrastructureFailure", "bind_requests", "failure_kind", "guarded_step")}
+    if controller is not None:
+        namespace["Path"] = lambda name: controller if name == "/stb-trace/controller.json" else Path(name)
     exec(definitions((TEMPLATE / "environment/broker/broker.py").read_text(), ["Trial"]), namespace)
     return namespace["Trial"]
 
@@ -93,7 +95,11 @@ class ParityTests(unittest.TestCase):
         cls.chain, _ = load_chain(cls.repo)
         # The deployed broker's imports refer to a generated native.py. Load
         # its unchanged Trial class without constructing services or a server.
-        cls.trial_type = broker_type()
+        folder = TemporaryDirectory()
+        cls.addClassCleanup(folder.cleanup)
+        controller = Path(folder.name) / "controller.json"
+        controller.write_text(json.dumps({"deadline_monotonic": time.monotonic() + 900}))
+        cls.trial_type = broker_type(controller)
         # Use the pinned converter and graph classes, omitting UI imports.
         graph = {}
         prefix = "toolbench/tooleval/"
@@ -162,8 +168,35 @@ class ParityTests(unittest.TestCase):
     def test_thought_only_boundary(self):
         self.check_sequence([message((), "offline thought")] * 50, 50, 0, "max_depth")
 
+    def test_cli_cannot_inject_assistant_turns(self):
+        broker = broker_type()({"query_id": 1073, "query": "test"}, FakeNative())
+        before = broker.snapshot()
+        finish = message(("Finish",))
+        for request in (dict(finish, function_call=None), finish):
+            with self.assertRaisesRegex(ValueError, "paired controller"):
+                broker.turn(request)
+            self.assertEqual(broker.snapshot(), before)
+            self.assertFalse(broker.closed)
+            self.assertEqual(broker.env.calls, [])
+        self.assertEqual(broker.call("Finish", "{}")["code"], 3)
+        self.assertTrue(broker.snapshot()["raw"]["answer_generation"]["valid_data"])
+
+    def test_paired_finish_with_null_legacy_field_is_convertible(self):
+        native = FakeNative()
+        broker = self.trial_type({"query_id": 1073, "query": native.input_description}, native)
+        io = ToolIO({"query": native.input_description, "task_description": native.task_description,
+                     "tools": native.functions}, broker.turn)
+        model = ScriptedModel([dict(message(("Finish",)), function_call=None)])
+        with TemporaryDirectory() as directory:
+            output = Path(directory) / "trial"
+            run_trial(self.repo, model, io, output, "harbor", 1073)
+            raw = json.loads((output / "answer.json").read_text())["raw"]
+        self.assertTrue(broker.controlled)
+        self.assertTrue(raw["answer_generation"]["valid_data"])
+        self.assertEqual(self.convert(broker.snapshot()["raw"]), self.convert(raw))
+
     def test_cli_stays_closed_after_finish(self):
-        broker = self.trial_type({"query_id": 608, "query": "test"}, FakeNative())
+        broker = broker_type()({"query_id": 608, "query": "test"}, FakeNative())
         broker.call("Finish", "{}")
         with self.assertRaises(ValueError):
             broker.call("work", "{}")
@@ -173,7 +206,7 @@ class ParityTests(unittest.TestCase):
         broker = self.trial_type({"query_id": 608, "query": "test"}, env)
         invalid = message(("work", "work"))
         invalid["tool_calls"][1]["function"]["arguments"] = {}
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(ValueError, "Invalid tool call"):
             broker.turn(invalid)
         self.assertEqual(env.calls, [])
 
